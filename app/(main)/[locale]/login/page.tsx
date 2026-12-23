@@ -1,0 +1,222 @@
+"use client";
+
+import { Suspense } from "react";
+import { useTranslations } from "next-intl";
+import { LoginSkeleton } from "@/components/boot-skeleton/login-skeleton";
+import { LoginFrame } from "@/components/auth/login-frame";
+import { AlertCircle, Loader2, LogIn } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { WebAppCodeEntry } from "@/components/auth/web-app-code-entry";
+import { parkSignInTarget } from "@/lib/auth/parked-sign-in";
+import { useAuthStore } from "@/stores/auth-store";
+import { clearWebAppSignIn } from "@/lib/auth/web-app-handoff-client";
+import { MobileHandoffConsent } from "@/components/auth/mobile-handoff-consent";
+import { desktopHandoffPort, desktopHandoffDeclineUrl } from "@/lib/auth/mobile-handoff";
+import { IS_DESKTOP_BUILD } from "@/lib/desktop/flag";
+import { askAndChangeConnection } from "@/lib/desktop/change-connection";
+import { useLoginPage } from "./_page/use-login-page";
+import { createLoginActions } from "./_page/login-actions";
+import { LoginCornerControls, LoginFooter, loginHasFooter } from "./_page/login-chrome";
+import { DesktopHandoffBanner } from "./_page/login-options";
+import { DemoButton, DemoLoginPage } from "./_page/demo-login";
+import { LoginNotices } from "./_page/login-notices";
+import { PendingAccounts } from "./_page/pending-accounts";
+import { LoginSsoCard } from "./_page/login-sso-card";
+import { LoginPasswordForm } from "./_page/login-password-form";
+// Kumi Mail: two-step sign-in layout (KUMI_CHANGES.md)
+import { KumiLoginFooter, KumiLoginHeader, useKumiLoginStep } from "@/components/kumi/kumi-login";
+
+function LoginPageContent() {
+  const page = useLoginPage();
+  const kumi = useKumiLoginStep(!!page.loginHint);
+  const { allowCustomJmapEndpoint, autoSsoTriggered, configError, configLoading, customServerMode, demoMode, desktopTarget, devMode, hydrating, isAddAccountMode, isDesktopHandoff, isLoading, mobileState, oauthOnly, orgLinkOffered, passwordFallbackMode, pendingHandoff, router, serverUrl, setHandoffError, setPendingHandoff, setWebAppPending, t, tCommonP3, tP3, webAppPending } = page;
+  if (configLoading || hydrating) {
+    return <LoginSkeleton label={t("loading")} />;
+  }
+
+  if (configError) {
+    return (
+      <LoginFrame cardClassName="p-8 text-center">
+        <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/10 mb-5">
+          <AlertCircle className="w-8 h-8 text-red-500" />
+        </div>
+        <h1 className="text-xl font-semibold text-foreground mb-2">{t("config_error.title")}</h1>
+        <p className="text-muted-foreground text-sm leading-relaxed">
+          {t("config_error.fetch_failed")}
+        </p>
+      </LoginFrame>
+    );
+  }
+
+  if (!serverUrl && !demoMode && !allowCustomJmapEndpoint) {
+    return (
+      <LoginFrame cardClassName="p-8 text-center">
+        <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/10 mb-5">
+          <AlertCircle className="w-8 h-8 text-red-500" />
+        </div>
+        <h1 className="text-xl font-semibold text-foreground mb-2">{t("config_error.title")}</h1>
+        <p className="text-muted-foreground text-sm leading-relaxed">
+          {t("config_error.server_not_configured")}
+        </p>
+      </LoginFrame>
+    );
+  }
+
+  const actions = createLoginActions(page);
+  const { handleDevLogin } = actions;
+
+  if (webAppPending) {
+    const waiting = webAppPending;
+    return (
+      <LoginFrame before={<LoginCornerControls page={page} />} footer={<LoginFooter page={page} />} footerNarrowOnly={!loginHasFooter(page)}>
+        <WebAppCodeEntry
+          onSubmit={async (code) => {
+            if (waiting.accountId) parkSignInTarget(waiting.accountId);
+            const outcome = await useAuthStore.getState().loginWithWebAppHandoff(waiting.state, code, waiting.verifier);
+            if (outcome.kind === "ok" || outcome.kind === "expired") clearWebAppSignIn();
+            if (outcome.kind === "ok") {
+              setWebAppPending(null);
+              if (isAddAccountMode) router.push('/');
+            }
+            return outcome;
+          }}
+          onCancel={() => {
+            clearWebAppSignIn();
+            autoSsoTriggered.current = true;
+            setWebAppPending(null);
+          }}
+        />
+      </LoginFrame>
+    );
+  }
+
+  // Demo-only mode: show only a large demo login button
+  if (demoMode && !isAddAccountMode) {
+    return <DemoLoginPage page={page} actions={actions} />;
+  }
+
+  return (
+    <LoginFrame
+      before={
+        <>
+          <MobileHandoffConsent
+            url={pendingHandoff?.url ?? null}
+            resolveUrl={pendingHandoff?.resolveUrl ?? null}
+            username={pendingHandoff?.username ?? ""}
+            desktopPort={isDesktopHandoff ? desktopHandoffPort(desktopTarget) : undefined}
+            onCancel={() => {
+              setPendingHandoff(null);
+              // Ends the flow at the app, which isn't left waiting. Nothing was parked.
+              if (isDesktopHandoff) window.location.replace(desktopHandoffDeclineUrl(desktopTarget, mobileState));
+              else router.push('/');
+            }}
+            onError={() => {
+              setPendingHandoff(null);
+              // The desktop's answer has said what went wrong, on the form.
+              if (!isDesktopHandoff) setHandoffError("server_error");
+            }}
+          />
+          <LoginCornerControls page={page} hideLanguage />
+        </>
+      }
+      footer={<KumiLoginFooter />}
+      className="kumi-login"
+    >
+      <div className="kumi-login-grid">
+        <KumiLoginHeader
+          step={kumi.step}
+          username={page.formData.username}
+          onBack={() => kumi.setStep("email")}
+          heading={isAddAccountMode ? t("add_account_title") : undefined}
+        />
+        {/* Form section */}
+        <div className="kumi-login-form">
+          <LoginNotices page={page} />
+
+          <DesktopHandoffBanner page={page} />
+
+          <PendingAccounts page={page} />
+
+          {/* Dev Mode: One-click login */}
+          {devMode ? (
+            <div className="space-y-4">
+              <Button
+                type="button"
+                className="w-full"
+                onClick={handleDevLogin}
+                disabled={isLoading}
+              >
+                {isLoading ? (
+                  <div className="flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {t("signing_in")}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <LogIn className="w-4 h-4" />
+                    {t("sign_in")}
+                  </div>
+                )}
+              </Button>
+              <p className="text-center text-xs text-muted-foreground">
+                Dev mode - logging in as dev@localhost
+              </p>
+            </div>
+          ) : oauthOnly && !passwordFallbackMode ? (
+            <LoginSsoCard page={page} actions={actions} />
+          ) : (
+            <LoginPasswordForm page={page} actions={actions} kumiStep={kumi.step} onKumiNext={() => kumi.setStep("password")} />
+          )}
+
+          {/* The desktop app on its own, first sign-in: the way back to "My organisation
+              gave me a Bulwark web address" (settings-p3-1). It asks before the restart. */}
+          {IS_DESKTOP_BUILD && customServerMode && !isAddAccountMode && orgLinkOffered && (
+            <p className="mt-4 text-center text-xs text-muted-foreground">
+              <button
+                type="button"
+                data-testid="login-use-organisation"
+                className="underline hover:text-foreground"
+                onClick={() => {
+                  void askAndChangeConnection({
+                    title: tP3("connection.title"),
+                    message: tP3("connection.message"),
+                    confirm: tP3("connection.confirm"),
+                    cancel: tCommonP3("cancel"),
+                  }, "org");
+                }}
+              >
+                {tP3("connection.org_link")}
+              </button>
+            </p>
+          )}
+
+          {isAddAccountMode && (
+            <div className="mt-4">
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full h-10 text-sm text-muted-foreground hover:text-foreground"
+                onClick={() => router.push('/')}
+              >
+                {t("cancel")}
+              </Button>
+            </div>
+          )}
+
+          <DemoButton page={page} actions={actions} />
+        </div>
+      </div>
+    </LoginFrame>
+  );
+}
+
+// useSearchParams() in the page's hooks must sit under a Suspense boundary for the route to
+// prerender (the static Lite build); at runtime the boundary never suspends.
+export default function LoginPage() {
+  const t = useTranslations("login");
+  return (
+    <Suspense fallback={<LoginSkeleton label={t("loading")} />}>
+      <LoginPageContent />
+    </Suspense>
+  );
+}

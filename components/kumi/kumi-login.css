@@ -1,0 +1,124 @@
+/* Kumi Mail sign-in, after the approved mockups (kumi-mockup/LoginEmail, LoginPassword).
+   Colours come from the theme's variables, so light and dark both follow it. */
+
+.kumi-login {
+  --kumi-coral: #EF5D4F;
+  --kumi-coral-text: #C2410C;
+  --kumi-coral-hover: #9A3412;
+  --kumi-label-bg: var(--color-card);
+}
+.dark .kumi-login {
+  --kumi-coral-text: #FCA89F;
+  --kumi-coral-hover: #FDC4BD;
+}
+
+.kumi-login .login-backdrop { background: var(--color-sidebar); }
+.kumi-login .login-backdrop::before, .kumi-login .login-backdrop::after { display: none; }
+
+.kumi-login .login-panel { max-width: 1040px; }
+.kumi-login .login-card {
+  border-radius: 28px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 6%, transparent);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.06);
+  padding: 40px 40px 36px;
+  overflow: visible;
+}
+
+.kumi-login-grid { display: flex; flex-wrap: wrap; gap: 32px 48px; }
+.kumi-login-intro { flex: 1 1 360px; display: flex; flex-direction: column; gap: 14px; }
+.kumi-login-form { flex: 1 1 360px; min-width: 0; padding-top: 58px; }
+
+.kumi-mark { color: var(--kumi-coral); }
+.kumi-login-title {
+  font-family: "Space Grotesk", Inter, "Noto Sans Thai", sans-serif;
+  font-size: 44px; font-weight: 600; letter-spacing: -0.035em; line-height: 1.1;
+  margin: 8px 0 0; color: var(--color-foreground);
+}
+.kumi-dot { color: var(--kumi-coral); }
+.kumi-login-sub { margin: 0; font-size: 16px; line-height: 1.6; color: var(--color-muted-foreground); }
+
+.kumi-login-tag {
+  display: inline-flex; align-items: center; gap: 8px; width: fit-content; margin-top: 6px;
+  background: rgba(239, 93, 79, 0.08); border: 1px solid rgba(239, 93, 79, 0.18);
+  border-radius: 100px; padding: 6px 14px;
+  font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11px; font-weight: 500;
+  color: var(--kumi-coral-text); letter-spacing: 0.14em; text-transform: uppercase;
+}
+.kumi-login-tag > span { width: 6px; height: 6px; border-radius: 50%; background: var(--kumi-coral); }
+
+.kumi-login-chip {
+  display: inline-flex; align-items: center; gap: 8px; width: fit-content; margin-top: 4px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 14%, transparent); border-radius: 100px;
+  padding: 4px 12px 4px 4px; font-size: 14px; font-weight: 500; color: var(--color-foreground); background: transparent;
+}
+.kumi-login-chip:hover { background: var(--color-muted); }
+.kumi-login-chip:focus-visible { outline: 2px solid var(--kumi-coral); outline-offset: 2px; }
+.kumi-login-chip-avatar {
+  width: 26px; height: 26px; border-radius: 50%; background: var(--kumi-coral); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;
+}
+
+/* Outlined fields with the label sitting on the border. */
+.kumi-login form .space-y-1\.5 { position: relative; }
+.kumi-login form .space-y-1\.5 > label {
+  position: absolute; inset-inline-start: 12px; top: -9px; z-index: 1;
+  background: var(--kumi-label-bg); padding: 0 4px;
+  font-size: 12px; font-weight: 500; line-height: 18px; color: var(--color-muted-foreground);
+}
+.kumi-login form .space-y-1\.5:focus-within > label { color: var(--kumi-coral-text); }
+.kumi-login form input:not([type="checkbox"]):not([type="radio"]) {
+  height: auto; border: 1px solid var(--color-input); border-radius: 10px;
+  padding: 17px 15px 15px; font-size: 16px; background: var(--color-card); box-shadow: none;
+}
+.kumi-login form input.pe-10 { padding-inline-end: 44px; }
+.kumi-login form input:not([type="checkbox"]):not([type="radio"]):focus,
+.kumi-login form input:not([type="checkbox"]):not([type="radio"]):focus-visible {
+  outline: none; border-color: var(--kumi-coral); box-shadow: 0 0 0 1px var(--kumi-coral);
+}
+.kumi-login form input::placeholder { color: transparent; }
+.kumi-login form input[type="checkbox"] { accent-color: var(--kumi-coral); }
+
+.kumi-login-note { margin: 18px 0 0; font-size: 14px; line-height: 1.6; color: var(--color-muted-foreground); }
+.kumi-login-confirm { margin: 0 0 6px; font-size: 15px; color: var(--color-foreground); }
+
+.kumi-login-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 12px; }
+.kumi-login-actions > button, .kumi-login-primary {
+  width: auto; height: auto; background: var(--kumi-coral); color: #fff; border: 0;
+  border-radius: 100px; padding: 12px 30px; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.kumi-login-actions > button:hover, .kumi-login-primary:hover { background: #E14B3D; }
+.kumi-login-actions > button svg { display: none; }
+.kumi-login-actions > button svg.animate-spin { display: inline-block; }
+.kumi-login-quiet, .kumi-login a.kumi-login-quiet {
+  color: var(--kumi-coral-text); text-decoration: none; border-radius: 100px;
+  padding: 12px 18px; font-size: 15px; font-weight: 600;
+}
+.kumi-login-quiet:hover { color: var(--kumi-coral-hover); background: rgba(239, 93, 79, 0.08); }
+.kumi-login-form a { color: var(--kumi-coral-text); }
+
+/* Footer: language left, links right, under the card. */
+.kumi-login .login-footer { margin-top: 0; display: block; }
+.kumi-login-footer {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 16px 8px; font-size: 13px; color: var(--color-muted-foreground);
+}
+.kumi-login-lang button { border: 0; background: transparent; box-shadow: none; }
+.kumi-login-links { display: flex; flex-wrap: wrap; gap: 24px; }
+.kumi-login-links a { color: var(--color-muted-foreground); text-decoration: none; }
+.kumi-login-links a:hover { color: var(--color-foreground); }
+
+/* Thai: Noto Sans Thai for the script, with the latin faces around it. */
+html[lang="th"] .kumi-login { font-family: Inter, "Noto Sans Thai", sans-serif; }
+html[lang="th"] .kumi-login-title { font-family: "Space Grotesk", "Noto Sans Thai", sans-serif; letter-spacing: 0; line-height: 1.25; }
+
+/* Phone: one column, full-width button. */
+@media (max-width: 640px) {
+  .kumi-login .login-stage { padding: 24px 12px; }
+  .kumi-login .login-card { padding: 28px 22px 24px; border-radius: 24px; }
+  .kumi-login-form { padding-top: 0; }
+  .kumi-login-title { font-size: 34px; }
+  .kumi-login-actions { flex-direction: column-reverse; align-items: stretch; }
+  .kumi-login-actions > button, .kumi-login-primary { width: 100%; }
+  .kumi-login-quiet { text-align: center; }
+  .kumi-login-footer { justify-content: center; }
+}

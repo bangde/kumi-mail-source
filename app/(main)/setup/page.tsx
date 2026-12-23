@@ -1,0 +1,209 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { apiFetch } from '@/lib/browser-navigation';
+import { takeSetupTokenFromUrl } from '@/lib/setup/url-token';
+import { SetupSkeleton } from '@/components/boot-skeleton/setup-skeleton';
+import { type State, type StatusResponse, type WizardConfig, EMPTY_CONFIG, mergePartial, detectInsecureContext } from '@/lib/setup/wizard-config';
+import { STEPS, humanError, code, CenteredCard, ErrorBanner } from './_wizard-ui';
+import { Header, ProgressBar, CompletedScreen, InsecureContextScreen, AlreadyConfiguredScreen } from './_screens';
+import { WelcomeStep } from './_steps/welcome-step';
+import { StepContent } from './_steps/step-content';
+
+export default function SetupWizardPage() {
+  const t = useTranslations('setup');
+  // For the one-time status load: a language switch must not rerun it.
+  const tRef = useRef(t);
+  tRef.current = t;
+  const router = useRouter();
+  const [tokenFromUrl, setTokenFromUrl] = useState('');
+
+  const [bootstrapping, setBootstrapping] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<State>('bootstrap');
+  const [authenticated, setAuthenticated] = useState(false);
+  const [readOnly, setReadOnly] = useState(false);
+  const [config, setConfig] = useState<WizardConfig>(EMPTY_CONFIG);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [completed, setCompleted] = useState(false);
+  const [adminSignedIn, setAdminSignedIn] = useState(false);
+  // Resolved in a post-mount effect, not at render, so the server-rendered
+  // HTML (where window is absent) matches the client's first paint and
+  // doesn't trip a hydration mismatch.
+  const [insecureContext, setInsecureContext] = useState(false);
+  const [insecureAcknowledged, setInsecureAcknowledged] = useState(false);
+  useEffect(() => {
+    setInsecureContext(detectInsecureContext());
+    setTokenFromUrl(takeSetupTokenFromUrl(window.location, window.history));
+  }, []);
+
+  // ─── Initial status load ────────────────────────────────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch('/api/setup/status', { cache: 'no-store' });
+        const data = (await res.json()) as StatusResponse;
+        if (cancelled) return;
+
+        setState(data.state);
+        setReadOnly(data.readOnly);
+
+        if (data.state === 'configured' || data.state === 'env-managed') {
+          // Wizard not active - bounce to login. Middleware will 404 us
+          // before we get here in practice, but defensive.
+          router.replace('/');
+          return;
+        }
+
+        setAuthenticated(data.authenticated);
+        if (data.partialConfig) {
+          setConfig((prev) => mergePartial(prev, data.partialConfig!));
+          // If auth is OK and we already have a JMAP URL persisted, jump
+          // ahead to the next unfilled step.
+          if (data.authenticated && data.partialConfig.jmapServerUrl) {
+            setStepIndex(1);
+          }
+        }
+      } catch (e) {
+        if (!cancelled) setError(humanError(e, tRef.current));
+      } finally {
+        if (!cancelled) setBootstrapping(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
+
+  // ─── Token submit (welcome step) ────────────────────────────────────────
+  async function submitToken(token: string) {
+    setError(null);
+    const res = await apiFetch('/api/setup/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error ?? t('errors.token_rejected', { status: res.status }));
+    }
+    setAuthenticated(true);
+    setStepIndex(0);
+  }
+
+  // ─── Step persistence ───────────────────────────────────────────────────
+  function sessionExpired(message: string) {
+    // Session expired mid-flow - back to the token, without a refresh.
+    if (/wizard session required/i.test(message)) {
+      setAuthenticated(false);
+      setStepIndex(0);
+    }
+  }
+
+  async function saveStep(step: string, values: Record<string, unknown>) {
+    const res = await apiFetch('/api/setup/step', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ step, values }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error ?? t('errors.step_failed', { status: res.status }));
+    }
+  }
+
+  // ─── Render shell ───────────────────────────────────────────────────────
+  if (insecureContext && !insecureAcknowledged) {
+    return <InsecureContextScreen onContinue={() => setInsecureAcknowledged(true)} />;
+  }
+
+  // The server HTML, and every visit until the status answers: the wizard's
+  // frame with the welcome step, where a fresh install starts.
+  if (bootstrapping) {
+    return (
+      <SetupSkeleton
+        label={t('loading')}
+        strings={{
+          title: t('title'),
+          welcomeTitle: t('welcome.title'),
+          welcomeBody: t('welcome.body'),
+          tokenLabel: t('welcome.token_label'),
+          tokenPlaceholder: t('welcome.token_placeholder'),
+          continueLabel: t('welcome.continue'),
+        }}
+      />
+    );
+  }
+
+  if (completed) {
+    return <CompletedScreen adminSignedIn={adminSignedIn} />;
+  }
+
+  if (state !== 'bootstrap') {
+    return <AlreadyConfiguredScreen />;
+  }
+
+  if (readOnly) {
+    return (
+      <CenteredCard>
+        <h1 className="text-lg font-semibold">{t('read_only.title')}</h1>
+        <p className="text-sm text-muted-foreground mt-2">
+          {t.rich('read_only.body', { variable: 'ADMIN_CONFIG_READONLY', code })}
+        </p>
+      </CenteredCard>
+    );
+  }
+
+  return (
+    <div className="min-h-screen px-4 pt-12 pb-16 sm:pt-[4.5rem]">
+      <div className="mx-auto w-full max-w-xl">
+        <Header />
+        {authenticated && <ProgressBar stepIndex={stepIndex} />}
+
+        <div className="mt-10">
+          {error && <ErrorBanner error={error} onDismiss={() => setError(null)} />}
+
+          {!authenticated ? (
+            <WelcomeStep
+              tokenFromUrl={tokenFromUrl}
+              onSubmit={async (token) => {
+                try {
+                  await submitToken(token);
+                } catch (e) {
+                  setError(humanError(e, t));
+                }
+              }}
+            />
+          ) : (
+            <StepContent
+              stepIndex={stepIndex}
+              config={config}
+              setConfig={setConfig}
+              onNext={async (step, values) => {
+                try {
+                  await saveStep(step, values);
+                  setStepIndex((i) => Math.min(i + 1, STEPS.length - 1));
+                } catch (e) {
+                  const msg = humanError(e, t);
+                  setError(msg);
+                  sessionExpired(msg);
+                }
+              }}
+              saveStep={saveStep}
+              onSessionExpired={sessionExpired}
+              onBack={() => setStepIndex((i) => Math.max(i - 1, 0))}
+              // The finished screen stays until the admin picks where to go.
+              onFinish={(signedIn) => {
+                setAdminSignedIn(signedIn);
+                setCompleted(true);
+              }}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

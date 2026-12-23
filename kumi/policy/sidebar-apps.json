@@ -1,0 +1,20 @@
+[
+  {
+    "id": "kumi-connect",
+    "name": "KCC - Kumi Crew Communications",
+    "url": "https://connect.kumicrew.com/",
+    "icon": "MessagesSquare",
+    "iconUrl": "https://connect.kumicrew.com/icon.svg",
+    "openMode": "tab",
+    "showOnMobile": true
+  },
+  {
+    "id": "kumi-crew",
+    "name": "Kumi Crew",
+    "url": "https://kumicrew.com/",
+    "icon": "Globe",
+    "iconUrl": "https://kumicrew.com/favicon.svg",
+    "openMode": "inline",
+    "showOnMobile": true
+  }
+]

@@ -1,0 +1,1285 @@
+// Plugin store - manages installed plugins and lifecycle. Slot registrations
+// are owned by `lib/plugin-sandbox/registry` (per-iframe), not by the store.
+
+import { setKnownPlugins } from '@/lib/plugin-sandbox/known-plugins';
+import { cancelConnectFor, forgetCredentials } from '@/lib/plugin-sandbox/connect-dialog';
+import { create } from 'zustand';
+import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
+import type { InstalledPlugin, PluginStatus, PluginTier } from '@/lib/plugin-types';
+import { PLUGIN_SERVER_REFUSED_ERROR, PLUGIN_SIGNATURE_UNCHECKED_ERROR, PLUGIN_SIGNING_KEY_CHANGED_ERROR, PLUGIN_SIGNING_KEY_GONE_ERROR } from '@/lib/plugin-types';
+import { pluginStorage } from '@/lib/plugin-storage';
+import { useLocaleStore } from '@/stores/locale-store';
+import { useSettingsStore } from '@/stores/settings-store';
+import {
+  connectSyncedPrefs, stampPluginOn, stampPluginSettings, syncedPluginOn, syncedPluginSettings,
+} from '@/lib/plugin-sandbox/synced-prefs';
+import { getEffectiveLocale } from '@/i18n/detect-locale';
+import { removeAllPluginHooks } from '@/lib/plugin-hooks';
+import { requestConsent } from '@/lib/plugin-sandbox/consent';
+import { keystoreCouldReach } from '@/lib/plugin-sandbox/host-api-keystore';
+import type { ValidatedPluginManifest } from '@/lib/extension-package';
+import { sha256Hex } from '@/lib/plugin-sandbox/bundle-integrity';
+import { checkManagedShape, downloadManagedBundle, type ShapeCheck, type UncheckedState } from '@/lib/plugin-sandbox/bundle-fetch';
+import { parseStatement, statementMismatch } from '@/lib/plugin-sandbox/bundle-statement';
+import { get as getActivePlugin } from '@/lib/plugin-sandbox/registry';
+import { coerceSetting, effectiveSettings } from '@/lib/plugin-settings';
+import { usePolicyStore } from '@/stores/policy-store';
+import { apiFetch } from '@/lib/browser-navigation';
+import { fetchServerPluginList } from '@/lib/server-plugin-list';
+import { IMPLICIT_PERMISSIONS } from '@/lib/plugin-types';
+import type * as PluginRuntimeModule from '@/lib/plugin-runtime';
+import type { Permission } from '@/lib/plugin-types';
+import { IS_LITE } from '@/lib/lite';
+import { PLUGIN_POLICY_REFUSED_ERROR, onDesktopPolicyChange, pluginAllowedByDesktopPolicy, pluginMayRunByDesktopPolicy, pluginUploadsAllowedByDesktopPolicy } from '@/lib/desktop/policy';
+import { onFullSignOut } from '@/lib/sign-out-cleanup';
+import { forgetDeclaredHooks, setSendGuardSource } from '@/lib/plugin-send-guards';
+import { dropRememberedPages } from '@/lib/plugin-sandbox/pages';
+import { forgetRememberedPages, settleRememberedPages, showRememberedPagesOf } from '@/lib/plugin-sandbox/remembered-pages';
+import { errorMessage } from '@/lib/error-message';
+
+let pluginInitializationPromise: Promise<void> | null = null;
+// Plugins being turned on or off because another device did (#1327): not a change made here.
+const applyingSynced = new Set<string>();
+// One-time guard so we attach the locale and regional subscriptions only once.
+let regionalSubscribed = false;
+
+// ─── Store Interface ─────────────────────────────────────────
+
+/**
+ * `reason` names why an install was refused so the settings page can say so
+ * in the user's language; `error` carries the validator's details.
+ */
+export interface InstallResult {
+  success: boolean;
+  reason?: 'invalid' | 'uploads-disabled' | 'managed-id' | 'device-policy';
+  error?: string;
+  warnings?: string[];
+  approvalStatus?: InstalledPlugin['approvalStatus'];
+}
+
+interface PluginStoreState {
+  plugins: InstalledPlugin[];
+  initialized: boolean;
+  /**
+   * The admin's plugin list arrived in full this session (every bundle
+   * fetched). Until then a plugin the admin forces on may be missing here
+   * only because it hasn't reached this browser (plugin-send-guards.ts).
+   */
+  serverPluginsSynced: boolean;
+
+  // Management
+  installPlugin: (file: File) => Promise<InstallResult>;
+  uninstallPlugin: (id: string) => void;
+  enablePlugin: (id: string) => Promise<void>;
+  disablePlugin: (id: string) => void;
+  updatePluginSettings: (id: string, settings: Record<string, unknown>) => void;
+
+  // Runtime (called by plugin loader)
+  setPluginStatus: (id: string, status: PluginStatus, error?: string) => void;
+
+  // Init
+  initializePlugins: () => Promise<void>;
+}
+
+// ─── Persistence ─────────────────────────────────────────────
+
+/** How long a change waits before it is written, so a burst becomes one write. */
+export const PLUGIN_PERSIST_DELAY_MS = 250;
+
+/**
+ * localStorage for the plugin list, written once per burst of changes and
+ * only when the stored text changes. The list carries every plugin's locale
+ * tables (about 1 MB with a dozen plugins), and the stock storage serialized
+ * and wrote all of it on every set(): start-up, one status change per plugin,
+ * wrote 13 MB and blocked the page for ~400 ms. Status is not even persisted
+ * (partialize resets it), so most of those writes stored the same text again.
+ * Pending changes are written when the page is hidden or unloaded.
+ */
+function batchedLocalStorage<S>(): PersistStorage<S> {
+  let pending: { name: string; value: StorageValue<S> } | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const written = new Map<string, string>();
+
+  const flush = () => {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (!pending) return;
+    const { name, value } = pending;
+    pending = null;
+    try {
+      const text = JSON.stringify(value);
+      if (written.get(name) === text) return;
+      localStorage.setItem(name, text);
+      written.set(name, text);
+    } catch {
+      // Storage full or blocked: the list is still in memory for this page.
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flush();
+    });
+  }
+
+  return {
+    getItem: (name) => {
+      const text = localStorage.getItem(name);
+      if (text === null) return null;
+      written.set(name, text);
+      return JSON.parse(text) as StorageValue<S>;
+    },
+    setItem: (name, value) => {
+      pending = { name, value };
+      if (!timer) timer = setTimeout(flush, PLUGIN_PERSIST_DELAY_MS);
+    },
+    removeItem: (name) => {
+      if (pending?.name === name) pending = null;
+      written.delete(name);
+      localStorage.removeItem(name);
+    },
+  };
+}
+
+// ─── Store ───────────────────────────────────────────────────
+
+// ─── The sandbox runtime ───────────────────────────────────────
+
+type PluginRuntime = typeof PluginRuntimeModule;
+
+/** Loaded with the first plugin to start; null until then, when no plugin runs. */
+let runtime: PluginRuntime | null = null;
+let runtimeLoading: Promise<PluginRuntime> | null = null;
+
+/**
+ * The plugin loader and the sandbox bridge, as one chunk. Most people run no
+ * plugin, and they were a few hundred kilobytes of the first page load.
+ */
+function pluginRuntime(): Promise<PluginRuntime> {
+  runtimeLoading ??= import('@/lib/plugin-runtime').then((loaded) => {
+    loaded.setPluginStoreAccessor({
+      setPluginStatus: (...args) => usePluginStore.getState().setPluginStatus(...args),
+      markAutoDisabled: (id) => usePluginStore.setState(state => ({
+        plugins: state.plugins.map(p => (p.id === id
+          // enabled: false is persisted, so a reload doesn't start the
+          // failing plugin again behind the user's back.
+          // chosen: the admin's default must not start it again either.
+          ? { ...p, enabled: false, status: 'error' as PluginStatus, error: 'auto-disabled', chosen: true, autoEnabled: false }
+          : p)),
+      })),
+    });
+    loaded.setupAutoDisable();
+    loaded.setSandboxLocale(getEffectiveLocale());
+    runtime = loaded;
+    return loaded;
+  }, (error) => {
+    runtimeLoading = null;
+    throw error;
+  });
+  return runtimeLoading;
+}
+
+async function loadPlugin(plugin: InstalledPlugin): Promise<void> {
+  await (await pluginRuntime()).loadPlugin(plugin);
+}
+
+/**
+ * Without the runtime no plugin is running, so there is nothing to stop but
+ * the pages remembered from the last page load (remembered-pages.ts).
+ */
+function deactivatePlugin(id: string): void {
+  dropRememberedPages(id);
+  runtime?.deactivatePlugin(id);
+}
+
+export const usePluginStore = create<PluginStoreState>()(
+  persist(
+    (set, get) => ({
+      plugins: [],
+      initialized: false,
+      serverPluginsSynced: false,
+
+      installPlugin: async (file: File) => {
+        const policy = usePolicyStore.getState();
+        if (!pluginUploadsAllowedByDesktopPolicy()) return { success: false, reason: 'device-policy' };
+        if (!policy.isFeatureEnabled('pluginsUploadEnabled')) {
+          return { success: false, reason: 'uploads-disabled' };
+        }
+        // The package reader (ZIP, manifest checks) loads with the first install, not with the page.
+        const { extractPlugin } = await import('@/lib/plugin-validator');
+        const result = await extractPlugin(file);
+        if (!result.valid || !result.manifest) {
+          return { success: false, reason: 'invalid', error: result.errors.join('; '), warnings: result.warnings };
+        }
+
+        const { manifest, code } = result;
+        const { plugins } = get();
+
+        // Check for duplicate
+        const existing = plugins.find(p => p.id === manifest.id);
+        // An admin-deployed plugin owns its id. A user package under the same
+        // id would inherit its "managed" trust (no consent, maybe the
+        // privileged tier) the next time the record is marked managed.
+        if (existing?.managed || getServerManagedPluginIds().has(manifest.id)) {
+          return { success: false, reason: 'managed-id' };
+        }
+        if (existing) {
+          // Update: deactivate old, replace
+          deactivatePlugin(manifest.id);
+        }
+
+        // Compute bundleHash so the admin-approval gate can pin to this
+        // specific bundle (server-side state keys on (id, hash) pairs).
+        const bundleHash = await sha256Hex(code).catch(() => undefined);
+        const { packageHash } = await import('@/lib/extension-package');
+        const approvalHash = await packageHash(manifest as ValidatedPluginManifest, code);
+
+        const plugin: InstalledPlugin = {
+          id: manifest.id,
+          name: manifest.name,
+          version: manifest.version,
+          author: manifest.author,
+          description: manifest.description,
+          type: manifest.type,
+          ...(manifest.tier ? { tier: manifest.tier } : {}),
+          permissions: manifest.permissions,
+          entrypoint: manifest.entrypoint,
+          enabled: false, // Start disabled, user must enable
+          status: 'installed',
+          managed: false,
+          forceEnabled: false,
+          adminApproved: false, // Requires admin approval before it can be enabled
+          settings: existing?.settings ?? syncedPluginSettings(manifest.id) ?? {},
+          settingsSchema: manifest.settingsSchema,
+          ...(manifest.locales ? { locales: manifest.locales } : {}),
+          ...(bundleHash ? { bundleHash } : {}),
+          packageManifest: manifest as unknown as Record<string, unknown>,
+          approvalHash,
+          ...(manifest.httpOrigins && manifest.httpOrigins.length > 0
+            ? { httpOrigins: manifest.httpOrigins }
+            : {}),
+          ...(manifest.apiPostPaths && manifest.apiPostPaths.length > 0
+            ? { apiPostPaths: manifest.apiPostPaths }
+            : {}),
+          ...(manifest.credentials ? { credentials: manifest.credentials } : {}),
+        };
+
+        // Save code to IndexedDB
+        await pluginStorage.saveCode(manifest.id, code);
+
+        if (policy.isFeatureEnabled('requirePluginApproval')) {
+          plugin.approvalStatus = await submitApprovalRequest(plugin, code);
+        }
+
+        if (existing) {
+          set({ plugins: plugins.map(p => p.id === manifest.id ? plugin : p) });
+        } else {
+          set({ plugins: [...plugins, plugin] });
+        }
+
+        return { success: true, warnings: result.warnings, approvalStatus: plugin.approvalStatus };
+      },
+
+      uninstallPlugin: (id: string) => {
+        const { plugins } = get();
+        const plugin = plugins.find(p => p.id === id);
+        if (!plugin) return;
+        const forceEnabledByPolicy = usePolicyStore.getState().isPluginForceEnabled(id);
+        if (plugin.forceEnabled || forceEnabledByPolicy) return;
+
+        removePluginData(id);
+        set({ plugins: plugins.filter(p => p.id !== id) });
+      },
+
+      enablePlugin: async (id: string) => {
+        const { plugins } = get();
+        const plugin = plugins.find(p => p.id === id);
+        if (!plugin) return;
+
+        if (!pluginMayRunByDesktopPolicy(plugin)) {
+          set(state => ({ plugins: state.plugins.map(p => (p.id === id ? { ...p, status: 'error', error: PLUGIN_POLICY_REFUSED_ERROR } : p)) }));
+          return;
+        }
+
+        // Admin approval gate for plugins the user installed. The server
+        // holds the decision, pinned to the package hash (code + manifest).
+        if (!plugin.managed && !(await userPluginMayRun(plugin, get, set, { request: true }))) {
+          return;
+        }
+
+        // Per-user consent gate: prompt for any permission the user has not
+        // explicitly approved yet. Managed plugins (admin-pushed) skip this -
+        // the admin has already approved them at install time - but for what
+        // an admin can't approve for someone else (askManagedKeystore).
+        await askManagedKeystore(plugin, set);
+        const implicit = new Set<string>(IMPLICIT_PERMISSIONS);
+        const granted = new Set<string>(plugin.grantedPermissions ?? []);
+        const missing = (plugin.permissions ?? [])
+          .filter((p): p is Permission => !!p)
+          .filter((p) => !implicit.has(p) && !granted.has(p));
+        if (missing.length > 0 && !plugin.managed) {
+          const accepted = await requestConsent(plugin.id, plugin.name, missing as Permission[], {
+            httpOrigins: plugin.httpOrigins,
+            apiPostPaths: plugin.apiPostPaths,
+          });
+          if (!accepted) return;
+          // Persist the grants so future enables don't re-prompt.
+          const allGranted = [...new Set<string>([...granted, ...missing])];
+          set(state => ({
+            plugins: state.plugins.map(p =>
+              p.id === id ? { ...p, grantedPermissions: allGranted } : p
+            ),
+          }));
+        }
+
+        set(state => ({
+          plugins: state.plugins.map(p =>
+            p.id === id ? { ...p, enabled: true, status: 'enabled' as PluginStatus, error: undefined, chosen: true, autoEnabled: false } : p
+          ),
+        }));
+        // The admin's plugins are the same in every browser: the choice follows the account.
+        if (plugin.managed && !applyingSynced.has(id)) stampPluginOn(id, true);
+
+        // Load it immediately
+        const updatedPlugin = get().plugins.find(p => p.id === id);
+        if (updatedPlugin) {
+          await loadPlugin(updatedPlugin);
+        }
+      },
+
+      disablePlugin: (id: string) => {
+        const { plugins } = get();
+        const plugin = plugins.find(p => p.id === id);
+        if (!plugin) return;
+        const forceEnabledByPolicy = usePolicyStore.getState().isPluginForceEnabled(id);
+        if (plugin.forceEnabled || forceEnabledByPolicy) return;
+
+        deactivatePlugin(id);
+
+        set({
+          plugins: plugins.map(p =>
+            p.id === id ? { ...p, enabled: false, status: 'disabled' as PluginStatus, error: undefined, chosen: true, autoEnabled: false } : p
+          ),
+        });
+        if (plugin.managed && !applyingSynced.has(id)) stampPluginOn(id, false);
+      },
+
+      updatePluginSettings: (id: string, settings: Record<string, unknown>) => {
+        const { plugins } = get();
+        const plugin = plugins.find(p => p.id === id);
+        if (!plugin) return;
+        // Keep only values the schema accepts (numbers within min/max, an
+        // existing select option), so what is stored is what the plugin gets.
+        const schema = plugin.settingsSchema ?? {};
+        const accepted: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(settings)) {
+          accepted[key] = schema[key] ? coerceSetting(schema[key], value) : value;
+        }
+        const updated = { ...plugin, settings: { ...plugin.settings, ...accepted } };
+        set({ plugins: plugins.map(p => (p.id === id ? updated : p)) });
+        // They follow the account to the user's other browsers (#1327).
+        stampPluginSettings(id, updated.settings);
+        // The subscription at the end of this file passes it on to the
+        // running plugin.
+      },
+
+      setPluginStatus: (id: string, status: PluginStatus, error?: string) => {
+        // It won't declare its pages now: take the remembered ones down.
+        if (status === 'error' || status === 'disabled') dropRememberedPages(id);
+        set(state => ({
+          plugins: state.plugins.map(p =>
+            p.id === id ? { ...p, status, error } : p
+          ),
+        }));
+      },
+
+      initializePlugins: async () => {
+        // Plugins need the sandbox routes and the plugin API; both are
+        // server-side, and policy pins pluginsEnabled off in the static build.
+        if (IS_LITE) return;
+        if (get().initialized) return;
+
+        if (pluginInitializationPromise) {
+          const joined = pluginInitializationPromise;
+          await joined;
+          // The run this joined may have ended signed out (it started before
+          // the sign-in); then this call starts the plugins itself.
+          if (!get().initialized && pluginInitializationPromise !== joined) await get().initializePlugins();
+          return;
+        }
+
+        pluginInitializationPromise = (async () => {
+          // Clean up any previously persisted duplicates by plugin id.
+          const deduped = dedupeInstalledPlugins(get().plugins);
+          if (deduped.length !== get().plugins.length) {
+            set({ plugins: deduped });
+          }
+
+          // The bridges are wired when the runtime loads (pluginRuntime).
+          // Keep the sandbox locale in step with the app locale. Set it
+          // synchronously *before* activation so background instances get the
+          // right locale in their init payload. Subscribe once for
+          // later language switches; those affect plugins/slots loaded after.
+          //
+          // Use getEffectiveLocale(), NOT the raw store value: the stored
+          // choice is '' by default and stays '' under "Automatic" (see
+          // language-switcher.tsx / settings/language-settings.tsx) - the
+          // app's own UI resolves that via document.documentElement.lang /
+          // detectBrowserLocale (see i18n/detect-locale.ts), so a plugin
+          // reading the raw store value would see an empty string (falling
+          // back to English) even when the app itself is fully localized to
+          // the visitor's browser language. Found via a plugin dev report:
+          // native UI in Hungarian, plugin's own i18n stuck on English.
+          runtime?.setSandboxLocale(getEffectiveLocale());
+          if (!regionalSubscribed) {
+            regionalSubscribed = true;
+            useLocaleStore.subscribe(() => runtime?.setSandboxLocale(getEffectiveLocale()));
+
+            let lastKey = `${useSettingsStore.getState().dateLocale}|${useSettingsStore.getState().timeFormat}|${useSettingsStore.getState().timeZone}|${useSettingsStore.getState().firstDayOfWeek}`;
+            useSettingsStore.subscribe((state) => {
+              const key = `${state.dateLocale}|${state.timeFormat}|${state.timeZone}|${state.firstDayOfWeek}`;
+              if (key !== lastKey) {
+                lastKey = key;
+                runtime?.setSandboxLocale(getEffectiveLocale());
+              }
+            });
+          }
+
+          // Sync server-managed plugins before loading. The mail view starts
+          // this on mount, before the user has signed in; marking the store
+          // initialized then left every plugin off after the sign-in until
+          // the next page load. Stay uninitialized so the call that follows
+          // the sign-in (plugin-app-events) starts them.
+          if (await syncServerPlugins(get, set) === 'signed-out') return;
+
+          // Load all enabled plugins in parallel. Sequential `await` made one
+          // hung/slow plugin block every subsequent one; loadSandboxedPlugin
+          // catches its own errors so allSettled is just for tidy completion.
+          const enabledPlugins = get().plugins.filter(p => p.enabled && p.status !== 'error');
+          // A plugin the user installed is checked again on every start: the
+          // admin may have revoked its approval or turned user plugins off.
+          const allowed = await Promise.all(enabledPlugins.map(p =>
+            p.managed ? true : userPluginMayRun(p, get, set, { request: false })));
+          await Promise.allSettled(enabledPlugins.filter((_, i) => allowed[i]).map(plugin => loadPlugin(plugin)));
+
+          set({ initialized: true });
+          // The remembered pages of a plugin that did not start come down; a
+          // running one has a moment more to declare its own.
+          settleRememberedPages(get().plugins);
+
+          // After the start, which doesn't wait for anyone to answer. A plugin runs without
+          // the keystore until then, and starts again to see what it was given.
+          for (const plugin of get().plugins.filter(p => p.managed && p.enabled && p.status !== 'error')) {
+            void askManagedKeystore(plugin, set).then((granted) => {
+              const latest = get().plugins.find(p => p.id === plugin.id);
+              if (!granted || !latest?.enabled) return;
+              deactivatePlugin(plugin.id);
+              return loadPlugin(latest);
+            }).catch(() => {});
+          }
+        })();
+
+        try {
+          await pluginInitializationPromise;
+        } finally {
+          pluginInitializationPromise = null;
+        }
+      },
+    }),
+    {
+      name: 'plugin-storage',
+      storage: batchedLocalStorage(),
+      partialize: (state) => ({
+        plugins: state.plugins.map(p => ({
+          ...p,
+          // Reset runtime state on persist
+          status: p.enabled ? 'enabled' : 'installed',
+          error: undefined,
+          // A signature this page couldn't check is checked again at the next start.
+          signatureUnchecked: undefined,
+        })),
+      }),
+      onRehydrateStorage: () => {
+        return (state) => {
+          if (state) {
+            state.plugins = markServerManagedPlugins(state.plugins);
+            state.plugins = dedupeInstalledPlugins(state.plugins);
+            // The status isn't kept; a plugin the server refused stays stopped until a sync says otherwise.
+            state.plugins = state.plugins.map(p => (p.managed && p.refusedByServer
+              ? { ...p, status: 'error' as const, error: PLUGIN_SERVER_REFUSED_ERROR }
+              : p));
+            state.initialized = false;
+            // The rail lists the pages each plugin declared last time from
+            // its first render, not a second later once the plugins have
+            // started (lib/plugin-sandbox/remembered-pages.ts).
+            showRememberedPagesOf(state.plugins);
+          }
+        };
+      },
+    }
+  )
+);
+
+/**
+ * Everything a plugin left in this browser: its running iframes and hooks,
+ * its code and preview, and what it stored for any account. Used when the
+ * user removes a plugin and when the admin does.
+ */
+function removePluginData(id: string): void {
+  deactivatePlugin(id);
+  removeAllPluginHooks(id);
+  runtime?.forgetSlotOffers(id);
+  forgetDeclaredHooks(id);
+  forgetRememberedPages(id);
+  void pluginStorage.deleteCode(id).catch(() => {});
+  void pluginStorage.deletePreview(id).catch(() => {});
+  // Accounts the user connected for it live on the server (this mail account's).
+  cancelConnectFor(id);
+  void forgetCredentials(id);
+  if (typeof window !== 'undefined') {
+    const prefix = `plugin:${id}:`;
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(prefix)) keysToRemove.push(key);
+    }
+    keysToRemove.forEach(k => localStorage.removeItem(k));
+  }
+}
+
+/**
+ * An admin's install doesn't cover the certificates on this person's computer, so they're
+ * asked for that alone, also when an update adds it. Runs with or without it, as with any
+ * optional permission. Says whether this added a grant.
+ */
+async function askManagedKeystore(
+  plugin: InstalledPlugin,
+  set: (partial: Partial<PluginStoreState> | ((state: PluginStoreState) => Partial<PluginStoreState>)) => void,
+): Promise<boolean> {
+  if (!plugin.managed || !plugin.permissions?.includes('keystore') || !keystoreCouldReach(plugin)) return false;
+  if (plugin.grantedPermissions?.includes('keystore') || plugin.declinedPermissions?.includes('keystore')) return false;
+  const accepted = await requestConsent(plugin.id, plugin.name, ['keystore' as Permission]);
+  const field = accepted ? 'grantedPermissions' : 'declinedPermissions';
+  set(state => ({
+    plugins: state.plugins.map(p => (p.id === plugin.id ? { ...p, [field]: [...new Set([...(p[field] ?? []), 'keystore'])] } : p)),
+  }));
+  return accepted;
+}
+
+
+// ─── Server Plugin Sync ──────────────────────────────────────
+
+interface ServerPluginInfo {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  description: string;
+  type: string;
+  /** Requested execution tier (privileged plugins run same-origin). */
+  tier?: PluginTier;
+  permissions: string[];
+  entrypoint: string;
+  forceEnabled: boolean;
+  /** On for users who haven't chosen; absent from older servers, which counts as on. */
+  defaultOn?: boolean;
+  /** Content hash of the bundle - changes whenever code changes, even if the version doesn't */
+  bundleHash?: string;
+  updatedAt?: string;
+  /** True when the plugin was loaded from the server's PLUGIN_DEV_DIR */
+  dev?: boolean;
+  /** The device's OS policy refuses it. Its data stays, and it doesn't run. */
+  refused?: boolean;
+  /** Allowlist of origins this plugin may target via api.http.fetch(). */
+  httpOrigins?: string[];
+  /** Allowlist of same-origin /api/* paths this plugin may target via api.http.post(). */
+  apiPostPaths?: string[];
+  /** Per-user settings schema, captured from the manifest server-side. */
+  settingsSchema?: InstalledPlugin['settingsSchema'];
+  /** Plugin-declared i18n tables (locale -> key -> string), from the manifest. */
+  locales?: InstalledPlugin['locales'];
+  credentials?: InstalledPlugin['credentials'];
+}
+
+const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === 'string');
+
+/**
+ * One entry of the server's plugin list, as the store takes it: null when it
+ * has no id, and refused, with its lists and credentials dropped, when a list
+ * isn't a list of strings or the credentials aren't an object. Such an entry
+ * is never fetched or run (fetchServerBundles), and nothing downstream sees a
+ * string where it expects a list: on a string, `.includes` is a substring test.
+ */
+export function serverPluginEntry(raw: unknown): ServerPluginInfo | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const entry = raw as ServerPluginInfo & Record<string, unknown>;
+  if (typeof entry.id !== 'string' || !entry.id) return null;
+  const listBroken = (['permissions', 'httpOrigins', 'apiPostPaths', 'frameOrigins'] as const)
+    .some((field) => entry[field] !== undefined && !isStringList(entry[field]));
+  const credentials = entry.credentials as unknown;
+  const credentialsBroken = credentials !== undefined && (credentials === null || typeof credentials !== 'object' || Array.isArray(credentials));
+  if (listBroken || credentialsBroken) {
+    const { httpOrigins: _h, apiPostPaths: _a, frameOrigins: _f, credentials: _c, ...rest } = entry;
+    return { ...rest, permissions: [], refused: true };
+  }
+  return { ...entry, permissions: entry.permissions ?? [] };
+}
+
+/**
+ * What a plugin may do: from its verified statement when the server lists a
+ * hybrid key (checkManagedShape), else from the server's answer, as before.
+ */
+function signedShape(sp: ServerPluginInfo, shape: ShapeCheck) {
+  const statement = shape.kind === 'verified' ? parseStatement(shape.signature.statement) : null;
+  if (!statement) {
+    return {
+      permissions: sp.permissions,
+      ...(sp.tier ? { tier: sp.tier } : {}),
+      httpOrigins: sp.httpOrigins,
+      apiPostPaths: sp.apiPostPaths,
+      credentials: sp.credentials,
+      signedStatement: undefined,
+    };
+  }
+  return {
+    permissions: statement.permissions,
+    ...(statement.tier ? { tier: statement.tier as PluginTier } : {}),
+    httpOrigins: statement.httpOrigins,
+    apiPostPaths: statement.apiPostPaths,
+    credentials: (statement.credentials ?? undefined) as InstalledPlugin['credentials'],
+    signedStatement: (shape as { signature: InstalledPlugin['signedStatement'] }).signature,
+  };
+}
+
+/**
+ * Server-owned metadata, passed through verbatim on every sync. Centralised in
+ * ONE place so a newly added passthrough field can't be silently dropped at one
+ * of several copy sites - which is exactly what previously lost `settingsSchema`
+ * (hence the old "schema drift" special-case) and then `locales`. Excludes
+ * fields the client owns (id, type, enabled/status, settings, adminApproved).
+ * What the plugin may do comes from signedShape.
+ */
+function serverMeta(sp: ServerPluginInfo, shape: ShapeCheck) {
+  return {
+    name: sp.name,
+    version: sp.version,
+    author: sp.author,
+    description: sp.description,
+    entrypoint: sp.entrypoint,
+    tier: undefined,
+    ...signedShape(sp, shape),
+    managed: true as const,
+    forceEnabled: sp.forceEnabled,
+    defaultOn: sp.defaultOn !== false,
+    bundleHash: sp.bundleHash,
+    settingsSchema: sp.settingsSchema,
+    locales: sp.locales,
+    refusedByServer: undefined,
+    signatureUnchecked: undefined,
+  };
+}
+
+const SERVER_MANAGED_KEY = 'server-managed-plugin-ids';
+
+function getServerManagedPluginIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(SERVER_MANAGED_KEY);
+    return raw ? new Set(JSON.parse(raw)) : new Set();
+  } catch { return new Set(); }
+}
+
+function setServerManagedPluginIds(ids: Set<string>): void {
+  try {
+    localStorage.setItem(SERVER_MANAGED_KEY, JSON.stringify([...ids]));
+  } catch { /* ok */ }
+}
+
+function dedupeInstalledPlugins(plugins: InstalledPlugin[]): InstalledPlugin[] {
+  const byId = new Map<string, InstalledPlugin>();
+
+  for (const plugin of plugins) {
+    const existing = byId.get(plugin.id);
+    if (!existing) {
+      byId.set(plugin.id, plugin);
+      continue;
+    }
+
+    byId.set(plugin.id, {
+      ...existing,
+      ...plugin,
+      enabled: existing.enabled || plugin.enabled,
+      status: existing.enabled || plugin.enabled ? 'enabled' : plugin.status,
+      settings: { ...existing.settings, ...plugin.settings },
+      error: plugin.error ?? existing.error,
+      managed: existing.managed || plugin.managed,
+      forceEnabled: existing.forceEnabled || plugin.forceEnabled,
+    });
+  }
+
+  return [...byId.values()];
+}
+
+function markServerManagedPlugins(plugins: InstalledPlugin[]): InstalledPlugin[] {
+  const serverIds = getServerManagedPluginIds();
+  if (serverIds.size === 0) return plugins;
+  return plugins.map(plugin =>
+    serverIds.has(plugin.id) ? { ...plugin, managed: true } : plugin
+  );
+}
+
+/**
+ * Sync server-managed plugins to the client.
+ * Downloads missing plugin bundles and installs them into IndexedDB + store.
+ * Force-enabled plugins are auto-enabled.
+ * Plugins removed from the server are cleaned up from the client.
+ */
+async function syncServerPlugins(
+  get: () => PluginStoreState,
+  set: (partial: Partial<PluginStoreState> | ((state: PluginStoreState) => Partial<PluginStoreState>)) => void,
+): Promise<'signed-out' | void> {
+  try {
+    const res = await fetchServerPluginList();
+    if (res.status === 401) return 'signed-out';
+    if (!res.ok) {
+      set({ serverPluginsSynced: false });
+      return;
+    }
+
+    const data = res.data as { plugins: unknown[] };
+    if (!data?.plugins || !Array.isArray(data.plugins)) return;
+
+    const serverPlugins = data.plugins.map(serverPluginEntry).filter((sp): sp is ServerPluginInfo => sp !== null);
+    const serverPluginIds = new Set(serverPlugins.map(p => p.id));
+
+    // Track which plugins came from the server (so we can clean up stale ones)
+    const prevServerIds = getServerManagedPluginIds();
+
+    // Which bundles this browser has, in one IndexedDB request. The loop used
+    // to read every bundle in full, one plugin after another, only to see
+    // whether it was there; with a dozen plugins that held up the start by
+    // most of a second. A storage error counts as "none cached" (#636).
+    const cachedIds = new Set(await pluginStorage.codeIds().catch(() => [] as string[]));
+
+    const outcomes = await fetchServerBundles(serverPlugins, get, cachedIds);
+
+    for (const outcome of outcomes) {
+      if (!outcome) continue;
+      const { sp, isNew, needsBundle } = outcome;
+      const local = get().plugins.find(p => p.id === sp.id);
+
+      // The server refuses it, or no signature covers what it lists now: it stops,
+      // on what it was verified as before, and its data stays.
+      const refusal = outcome.refused
+        ? (sp.refused ? 'the server refuses it' : null)
+        : outcome.shape.kind === 'refused' ? `its signature does not cover what the server lists now (${outcome.shape.reason})` : null;
+      if (refusal) {
+        if (local) stopRefusedPlugin(local, refusal, set);
+        continue;
+      }
+      if (outcome.refused) continue;
+      // The signature couldn't be checked and what the server lists differs from what was:
+      // not on this page.
+      if (outcome.shape.kind === 'unchecked') {
+        if (local) holdUncheckedPlugin(local, outcome.shape.state, set);
+        continue;
+      }
+
+      if (isNew || !local) {
+        const plugin = newServerPlugin(sp, outcome.shape);
+        set(state =>
+          state.plugins.some(p => p.id === sp.id)
+            ? {}
+            : { plugins: [...state.plugins, plugin] },
+        );
+        continue;
+      }
+
+      const { next, deactivate } = followServerPlugin(local, sp, outcome.shape);
+      if (deactivate) deactivatePlugin(sp.id);
+      if (needsBundle || JSON.stringify(next) !== JSON.stringify(local)) {
+        set(state => ({
+          plugins: state.plugins.map(p => (p.id === sp.id ? next : p)),
+        }));
+      }
+    }
+
+    // Ensure no duplicate IDs remain after sync.
+    set(state => ({ plugins: dedupeInstalledPlugins(state.plugins) }));
+
+    // Remove plugins that were previously server-managed but no longer on the server
+    const staleIds = [...prevServerIds].filter(id => !serverPluginIds.has(id));
+    if (staleIds.length > 0) {
+      // The admin removed them: same cleanup as an uninstall, so their data
+      // doesn't come back if the admin installs the plugin again.
+      for (const id of staleIds) removePluginData(id);
+      const staleSet = new Set(staleIds);
+      set(state => ({
+        plugins: state.plugins.filter(p => !staleSet.has(p.id)),
+      }));
+    }
+
+    // Persist current server plugin IDs for future cleanup
+    setServerManagedPluginIds(serverPluginIds);
+    // A bundle that couldn't be fetched leaves its plugin out: not in full.
+    set({ serverPluginsSynced: outcomes.every((outcome) => outcome !== null) });
+  } catch {
+    // Sync failure is non-fatal - client continues with local plugins
+    console.warn('[plugin-store] Server plugin sync failed, using local plugins only');
+    set({ serverPluginsSynced: false });
+  }
+}
+
+/**
+ * The bundles a sync of the server's plugins needs, fetched side by side.
+ * null for a plugin whose bundle couldn't be fetched.
+ */
+async function fetchServerBundles(
+  serverPlugins: ServerPluginInfo[],
+  get: () => PluginStoreState,
+  cachedIds: ReadonlySet<string>,
+) {
+  // Install or update server plugins that are missing/outdated locally.
+  // Downloads run side by side; the store is updated afterwards in the
+  // server's order, so the list keeps that order.
+  return Promise.all(serverPlugins.map(async (sp) => {
+    const local = get().plugins.find(p => p.id === sp.id);
+
+    // Refused by the device's policy: fetch nothing and change nothing. It stays in
+    // the sync's server ids, so it isn't taken for removed and its data stays.
+    if (sp.refused || !pluginAllowedByDesktopPolicy(sp.id)) return { sp, isNew: false, needsBundle: false, refused: true as const };
+
+    if (!local) {
+      // New server plugin - download bundle and install.
+      const code = await downloadPluginBundle(sp);
+      if (!code) return null;
+      const shape = await pluginShape(sp, null);
+      if (shape.kind === 'refused' || shape.kind === 'unchecked') return null;
+      await cacheManagedBundle(sp.id, code);
+      return { sp, isNew: true, needsBundle: true, refused: false as const, shape };
+    }
+
+    // Existing plugin. Re-download the bundle only when the code actually
+    // changed or the local copy is gone, but ALWAYS re-derive server-owned
+    // metadata from one place (serverMeta) so no passthrough field is
+    // silently dropped on a metadata-only change. Only write when something
+    // differs, to avoid a needless persist/re-render on every sync.
+    //
+    // The record (persisted store) and the bundle (IndexedDB) have separate
+    // lifetimes: the bundle can be evicted, cleared, or never have been
+    // written in this browser while the record says everything is current.
+    // The loader used to strand such plugins on "No bundle in storage" with
+    // no way for a non-admin to recover (#636); a missing local copy is
+    // treated exactly like a changed one instead.
+    const needsBundle =
+      !cachedIds.has(sp.id) ||
+      local.version !== sp.version ||
+      // bundleHash mismatch covers re-uploads of the same version with new
+      // code; a falsy local hash (older installs) also forces a refresh so
+      // we capture the hash on the next sync.
+      (!!sp.bundleHash && local.bundleHash !== sp.bundleHash);
+
+    let code: string | null = null;
+    if (needsBundle) {
+      code = await downloadPluginBundle(sp);
+      if (!code) {
+        // The new version can't be had or checked now. The old one keeps running only when the
+        // server lists the same shape for it (an update of the code alone); an admin's narrowing
+        // or widening by a new version waits for a check.
+        if (local.signedStatement && !keptShapeMatches(local, sp)) {
+          return { sp, isNew: false, needsBundle: false, refused: false as const, shape: { kind: 'unchecked' as const, state: 'unchecked' as const } };
+        }
+        return null;
+      }
+    }
+    // Also with the bundle cached: what the server lists must be what a signature covers.
+    let shape = await pluginShape(sp, local.signedStatement);
+    if (shape.kind === 'unchecked') {
+      // The check can't run. The kept statement, verified before, still decides: the plugin
+      // runs on it only when the server lists exactly that (an admin's narrowing or widening
+      // waits for a check), and a new bundle isn't taken.
+      if (code !== null || !keptStatementMatches(local, sp)) return { sp, isNew: false, needsBundle: false, refused: false as const, shape };
+      shape = { kind: 'verified', signature: local.signedStatement! };
+    }
+    // A download verified its signature against the same answer, so its shape check holds.
+    if (code !== null) await cacheManagedBundle(sp.id, code);
+    return { sp, isNew: false, needsBundle, refused: false as const, shape };
+  }));
+}
+
+/**
+ * checkManagedShape, logged. `unchecked` when the check can't run (a key or
+ * signature document that can't be had, an error in the check, a hybrid key
+ * gone or changed); the sync then decides on the kept statement
+ * (keptStatementMatches) and stores nothing of it.
+ */
+async function pluginShape(sp: ServerPluginInfo, known: InstalledPlugin['signedStatement'] | null): Promise<ShapeCheck | { kind: 'unchecked'; state: UncheckedState }> {
+  try {
+    const shape = await checkManagedShape(sp, known);
+    if (shape.kind === 'refused') console.error(`[plugin-store] Refusing plugin "${sp.id}": ${shape.reason}`);
+    return shape;
+  } catch (err) {
+    console.error(`[plugin-store] Could not check the signature of plugin "${sp.id}": ${errorMessage(err)}`);
+    const state = (err as { name?: unknown } | null)?.name === 'ShapeUncheckedError' ? (err as { state?: UncheckedState }).state : undefined;
+    return { kind: 'unchecked', state: state === 'key-gone' || state === 'key-changed' ? state : 'unchecked' };
+  }
+}
+
+/** Whether the server lists exactly what the record's kept statement says, for the cached bundle. */
+function keptStatementMatches(local: InstalledPlugin, sp: ServerPluginInfo): boolean {
+  const kept = parseStatement(local.signedStatement?.statement);
+  return !!kept && !!sp.bundleHash && sp.bundleHash === local.bundleHash && statementMismatch(kept, sp, sp.bundleHash) === null;
+}
+
+/** Whether the server lists the kept statement's shape (tier, permissions, reach), whatever version and code. */
+function keptShapeMatches(local: InstalledPlugin, sp: ServerPluginInfo): boolean {
+  const kept = parseStatement(local.signedStatement?.statement);
+  return !!kept && statementMismatch(kept, { ...sp, version: kept.version }, kept.bundleHash) === null;
+}
+
+/** Doesn't start a plugin this page couldn't check; nothing of it is stored, the next start checks again. */
+function holdUncheckedPlugin(
+  local: InstalledPlugin,
+  why: UncheckedState,
+  set: (partial: Partial<PluginStoreState> | ((state: PluginStoreState) => Partial<PluginStoreState>)) => void,
+): void {
+  deactivatePlugin(local.id);
+  set(state => ({
+    plugins: state.plugins.map(p => (p.id === local.id
+      ? { ...p, signatureUnchecked: why, status: 'error' as const, error: uncheckedError(why) }
+      : p)),
+  }));
+}
+
+/** The card's code for a plugin this page couldn't check (plugins.settings.error_*). */
+function uncheckedError(why: UncheckedState): string {
+  return why === 'key-gone' ? PLUGIN_SIGNING_KEY_GONE_ERROR : why === 'key-changed' ? PLUGIN_SIGNING_KEY_CHANGED_ERROR : PLUGIN_SIGNATURE_UNCHECKED_ERROR;
+}
+
+/** Stops a plugin the server's last answer refuses; its record, data and bundle stay. */
+function stopRefusedPlugin(
+  local: InstalledPlugin,
+  reason: string,
+  set: (partial: Partial<PluginStoreState> | ((state: PluginStoreState) => Partial<PluginStoreState>)) => void,
+): void {
+  deactivatePlugin(local.id);
+  set(state => ({
+    plugins: state.plugins.map(p => (p.id === local.id
+      ? { ...p, refusedByServer: reason, status: 'error' as const, error: PLUGIN_SERVER_REFUSED_ERROR }
+      : p)),
+  }));
+}
+
+/** The record of a server plugin this browser doesn't have yet. */
+function newServerPlugin(sp: ServerPluginInfo, shape: ShapeCheck): InstalledPlugin {
+  // An admin's plugin is on for everyone unless the admin chose
+  // "Off until users turn it on".
+  // What the user chose for it in another browser comes first (#1327).
+  const synced = syncedPluginOn(sp.id);
+  const on = sp.forceEnabled || (synced ?? sp.defaultOn !== false);
+  return {
+    id: sp.id,
+    type: sp.type as InstalledPlugin['type'],
+    enabled: on,
+    status: on ? 'enabled' : 'installed',
+    ...(synced !== undefined ? { chosen: true } : on && !sp.forceEnabled ? { autoEnabled: true } : {}),
+    adminApproved: true, // Server-managed plugins are always approved
+    settings: syncedPluginSettings(sp.id) ?? {},
+    ...serverMeta(sp, shape),
+  };
+}
+
+/**
+ * A server plugin this browser has, with the server's metadata and, while the
+ * user hasn't chosen, the admin's default; `deactivate` when that turns it off.
+ */
+function followServerPlugin(local: InstalledPlugin, sp: ServerPluginInfo, shape: ShapeCheck): { next: InstalledPlugin; deactivate: boolean } {
+  // Force-enable in the same pass when the server flips it on, so the user
+  // doesn't need a second refresh for it to run. Until the user chooses,
+  // the admin's default decides: on, or off ("Off until users turn it
+  // on"), which only takes back what the default turned on.
+  const followsDefault = !local.chosen && !sp.forceEnabled;
+  // Not chosen here, but in another browser of the account (#1327).
+  const synced = followsDefault ? syncedPluginOn(sp.id) : undefined;
+  const defaultOn = sp.defaultOn !== false;
+  const shouldAutoEnable = !local.enabled && (sp.forceEnabled || synced === true || (followsDefault && synced === undefined && defaultOn));
+  const shouldAutoDisable = local.enabled && followsDefault && (synced === false || (synced === undefined && !defaultOn && !!local.autoEnabled));
+  const next: InstalledPlugin = {
+    ...local,
+    // Refused at the last start and accepted now: it runs again as the user left it.
+    ...(local.refusedByServer || local.signatureUnchecked ? { status: local.enabled ? 'enabled' as const : 'installed' as const, error: undefined } : {}),
+    ...serverMeta(sp, shape),
+    ...(shouldAutoEnable ? { enabled: true, status: 'enabled' as const, ...(sp.forceEnabled ? {} : synced ? { chosen: true } : { autoEnabled: true }) } : {}),
+    ...(shouldAutoDisable ? { enabled: false, status: 'installed' as const, autoEnabled: false, ...(synced === false ? { chosen: true } : {}) } : {}),
+  };
+  return { next, deactivate: shouldAutoDisable };
+}
+
+/**
+ * Download + signature-check a managed bundle; `null` (after logging) on any
+ * failure so the sync loop skips that plugin and carries on with the rest.
+ * The sandbox loader shares the same download path
+ * (`lib/plugin-sandbox/bundle-fetch`) to refill a missing bundle at load time.
+ */
+async function downloadPluginBundle(sp: ServerPluginInfo): Promise<string | null> {
+  try {
+    return await downloadManagedBundle(sp);
+  } catch (err) {
+    console.error(`[plugin-store] ${errorMessage(err)}`);
+    return null;
+  }
+}
+
+/**
+ * Caching is best effort. Where IndexedDB can't be written (some private
+ * windows, storage disabled) the plugin must still be listed: the loader
+ * fetches a managed bundle again when no local copy exists (#1327).
+ */
+async function cacheManagedBundle(pluginId: string, code: string): Promise<void> {
+  try {
+    await pluginStorage.saveCode(pluginId, code);
+  } catch (err) {
+    console.warn(`[plugin-store] Could not cache bundle for "${pluginId}":`, err);
+  }
+}
+
+// ─── Server-side admin-approval helpers ───────────────────────
+
+async function checkServerApproval(pluginId: string, bundleHash: string): Promise<{ status: 'pending' | 'approved' | 'denied' | 'not-requested' } | null> {
+  try {
+    const url = `/api/plugin-approval-status?pluginId=${encodeURIComponent(pluginId)}&bundleHash=${encodeURIComponent(bundleHash)}`;
+    const res = await apiFetch(url);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Send the package to the server for an admin to review. The server reads
+ * the manifest and code from the ZIP and pins the request to the hash it
+ * computes itself. Returns the resulting status, or undefined when the
+ * server could not be reached.
+ */
+async function submitApprovalRequest(
+  plugin: InstalledPlugin,
+  code?: string,
+): Promise<InstalledPlugin['approvalStatus']> {
+  if (!plugin.packageManifest) return undefined;
+  try {
+    const source = code ?? await pluginStorage.getCode(plugin.id);
+    if (!source) return undefined;
+    const { default: JSZip } = await import('jszip');
+    const zip = new JSZip();
+    zip.file('manifest.json', JSON.stringify(plugin.packageManifest));
+    zip.file(String(plugin.packageManifest.entrypoint ?? plugin.entrypoint), source);
+    const form = new FormData();
+    form.append('file', await zip.generateAsync({ type: 'blob' }), `${plugin.id}.zip`);
+    const res = await apiFetch('/api/plugin-approval-status', { method: 'POST', body: form });
+    if (!res.ok) return undefined;
+    const data = await res.json() as { status?: InstalledPlugin['approvalStatus'] };
+    return data.status;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether a plugin the user installed may run now: user plugins must be
+ * allowed by policy, and when approval is required the server must have
+ * approved this exact package. Records the outcome on the plugin so the
+ * settings page can explain it. With `request`, an unknown package is sent
+ * for review.
+ */
+async function userPluginMayRun(
+  plugin: InstalledPlugin,
+  get: () => PluginStoreState,
+  set: (partial: Partial<PluginStoreState> | ((state: PluginStoreState) => Partial<PluginStoreState>)) => void,
+  opts: { request: boolean },
+): Promise<boolean> {
+  const policy = usePolicyStore.getState();
+  const mark = (patch: Partial<InstalledPlugin>) => set(state => ({
+    plugins: state.plugins.map(p => (p.id === plugin.id ? { ...p, ...patch } : p)),
+  }));
+  if (!policy.isFeatureEnabled('pluginsUploadEnabled')) {
+    mark({ status: 'error', error: 'user-plugins-off' });
+    return false;
+  }
+  if (!policy.isFeatureEnabled('requirePluginApproval')) return true;
+  if (!plugin.approvalHash) {
+    mark({ status: 'error', error: 'approval-unavailable' });
+    return false;
+  }
+  let status = (await checkServerApproval(plugin.id, plugin.approvalHash))?.status;
+  if (opts.request && (status === 'not-requested' || status === undefined)) {
+    status = await submitApprovalRequest(plugin) ?? status;
+  }
+  if (status === 'approved') {
+    mark({ approvalStatus: 'approved' });
+    return true;
+  }
+  mark({ approvalStatus: status, status: 'error', error: status === 'denied' ? 'approval-denied' : 'approval-pending' });
+  void get;
+  return false;
+}
+
+// The device's OS policy changed while the app runs: what it now refuses stops, with
+// its record and data left alone, and what it allows again starts as the user left it.
+function applyDesktopPluginPolicy(): void {
+  const { plugins, setPluginStatus } = usePluginStore.getState();
+  for (const plugin of plugins) {
+    const allowed = pluginMayRunByDesktopPolicy(plugin);
+    if (!allowed && getActivePlugin(plugin.id)) {
+      deactivatePlugin(plugin.id);
+      setPluginStatus(plugin.id, 'error', PLUGIN_POLICY_REFUSED_ERROR);
+    } else if (allowed && plugin.error === PLUGIN_POLICY_REFUSED_ERROR) {
+      setPluginStatus(plugin.id, plugin.enabled ? 'enabled' : 'installed');
+      if (plugin.enabled) void loadPlugin(plugin);
+    }
+  }
+}
+onDesktopPolicyChange(applyDesktopPluginPolicy);
+
+// Whatever changed a plugin's settings (Settings, a server sync, an
+// import), the running plugin hears it right away, and slots it opens later
+// start with the new values: they are built from the running plugin's record.
+usePluginStore.subscribe((state, prev) => {
+  if (state.plugins === prev.plugins) return;
+  for (const plugin of state.plugins) {
+    const before = prev.plugins.find((p) => p.id === plugin.id);
+    if (!before || before.settings === plugin.settings) continue;
+    const active = getActivePlugin(plugin.id);
+    if (active) active.plugin = { ...active.plugin, settings: plugin.settings };
+    const next = effectiveSettings(plugin);
+    runtime?.forEachInstance(plugin.id, (instance) => instance.setSettings(next));
+  }
+});
+
+// A plugin the user installed runs on that user's consent and settings. Once
+// everyone has signed out, the next person at this browser must be asked
+// again: the code stays, the grants and settings go, and it is left off.
+// The admin's plugins are the admin's choice and stay as they are, but for
+// what that person answered about their own certificates.
+onFullSignOut(() => {
+  const { plugins } = usePluginStore.getState();
+  for (const plugin of plugins) {
+    if (!plugin.managed && plugin.enabled) deactivatePlugin(plugin.id);
+  }
+  usePluginStore.setState({
+    plugins: plugins.map((plugin) => {
+      if (plugin.managed) {
+        // The next person here starts from the admin's default again.
+        const { grantedPermissions: _kept, declinedPermissions: _declined, chosen: _chosen, ...kept } = plugin;
+        return kept;
+      }
+      const { grantedPermissions: _granted, ...rest } = plugin;
+      return { ...rest, enabled: false, status: 'disabled' as PluginStatus, error: undefined, settings: {} };
+    }),
+  });
+});
+
+// Send guards the admin requires hold sends while they aren't running
+// (lib/plugin-send-guards.ts). No plugins run in Lite.
+if (!IS_LITE) {
+  setSendGuardSource({
+    snapshot: () => {
+      const state = usePluginStore.getState();
+      const policy = usePolicyStore.getState();
+      return {
+        plugins: state.plugins,
+        forced: (plugin) => !!plugin.forceEnabled || policy.isPluginForceEnabled(plugin.id),
+        pluginsOff: !policy.isFeatureEnabled('pluginsEnabled'),
+        complete: state.initialized && state.serverPluginsSynced,
+        forcedIds: policy.policy.forceEnabledPlugins ?? [],
+      };
+    },
+    subscribe: (listener) => {
+      const offPlugins = usePluginStore.subscribe(listener);
+      const offPolicy = usePolicyStore.subscribe(listener);
+      return () => { offPlugins(); offPolicy(); };
+    },
+    // A start that ended signed out (a 401 before the session was renewed)
+    // is not tried again by itself; joins one that is running.
+    start: () => {
+      if (!usePluginStore.getState().initialized) void usePluginStore.getState().initializePlugins();
+    },
+  });
+}
+
+/**
+ * Resolves once this page started its plugins (initializePlugins ran, so
+ * their hooks are registered), or after `timeoutMs`: whatever waits for
+ * them never waits for ever, also where plugins are off.
+ */
+export function whenPluginsStarted(timeoutMs = 20_000): Promise<void> {
+  if (usePluginStore.getState().initialized) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      off();
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    const off = usePluginStore.subscribe((state) => { if (state.initialized) done(); });
+  });
+}
+
+// The list for code that shouldn't import this store (lib/plugin-sandbox/known-plugins.ts).
+setKnownPlugins(usePluginStore.getState().plugins);
+usePluginStore.subscribe((state) => setKnownPlugins(state.plugins));
+
+// ─── Plugin sync (#1327) ──────────────────────────────────────
+// Whether an admin's plugin is on and each plugin's settings follow the
+// account through Settings Sync, as do api.storage keys a plugin stored with
+// { sync: true } (lib/plugin-sandbox/synced-prefs.ts).
+
+/** Another browser of the account turned an admin's plugin on or off. */
+function applySyncedOn(id: string, on: boolean): void {
+  const state = usePluginStore.getState();
+  const plugin = state.plugins.find((p) => p.id === id);
+  // Not here yet: the server sync takes the choice when it arrives.
+  if (!plugin?.managed || plugin.forceEnabled || usePolicyStore.getState().isPluginForceEnabled(id)) return;
+  if (plugin.enabled === on && plugin.chosen) return;
+  if (!state.initialized) {
+    // Plugins haven't started: the start takes it from the record.
+    usePluginStore.setState({
+      plugins: state.plugins.map((p) => (p.id === id
+        ? { ...p, enabled: on, status: on ? 'enabled' as PluginStatus : 'installed' as PluginStatus, chosen: true, autoEnabled: false }
+        : p)),
+    });
+    return;
+  }
+  applyingSynced.add(id);
+  if (!on) {
+    try { state.disablePlugin(id); } finally { applyingSynced.delete(id); }
+    return;
+  }
+  void state.enablePlugin(id).finally(() => applyingSynced.delete(id));
+}
+
+/** Another browser of the account changed a plugin's settings. */
+function applySyncedSettings(id: string, settings: Record<string, unknown>): void {
+  const plugin = usePluginStore.getState().plugins.find((p) => p.id === id);
+  if (!plugin) return;
+  const schema = plugin.settingsSchema ?? {};
+  const accepted: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(settings)) {
+    accepted[key] = schema[key] ? coerceSetting(schema[key], value) : value;
+  }
+  if (JSON.stringify(accepted) === JSON.stringify(plugin.settings)) return;
+  usePluginStore.setState((state) => ({
+    plugins: state.plugins.map((p) => (p.id === id ? { ...p, settings: accepted } : p)),
+  }));
+}
+
+connectSyncedPrefs({
+  pluginIds: () => usePluginStore.getState().plugins.map((p) => p.id),
+  pluginState: (id) => {
+    const plugin = usePluginStore.getState().plugins.find((p) => p.id === id);
+    return plugin
+      ? { managed: !!plugin.managed, enabled: plugin.enabled, chosen: !!plugin.chosen, settings: plugin.settings ?? {} }
+      : null;
+  },
+  applyOn: applySyncedOn,
+  applySettings: applySyncedSettings,
+});

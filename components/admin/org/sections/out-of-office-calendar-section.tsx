@@ -1,0 +1,77 @@
+'use client';
+
+import { SettingItem, SettingsSection } from '@/components/settings/settings-section';
+import { InheritNote } from '../org-page';
+import type { OrgPolicyDraft } from '../use-org-policy-draft';
+import type { SettingRestriction } from '@/lib/admin/types';
+import { useAdminNavText } from '@/components/admin/admin-nav-text';
+import { docsLinkClass } from '@/components/admin/docs-link';
+import { noteClass } from '@/components/admin/config-items';
+
+const KEY = 'vacationBlockCalendar';
+const DOCS_URL = 'https://bulwarkmail.org/docs/guides/organisation/out-of-office';
+
+type Choice = 'users' | 'always' | 'never';
+
+function choiceOf(r: SettingRestriction | undefined): Choice {
+  if (r?.locked !== true) return 'users';
+  return r.value === false ? 'never' : 'always';
+}
+
+const LABELS: Record<Choice, string> = {
+  users: 'Users choose (on until they turn it off)',
+  always: 'Always block the calendar',
+  never: 'Never block the calendar',
+};
+
+/**
+ * Organisation > Calendars > Out-of-office: whether an out-of-office reply
+ * with dates puts a busy event in the user's calendar. Users choose by
+ * default (on); a lock pins it on or off (restriction vacationBlockCalendar,
+ * with its value).
+ */
+export function OutOfOfficeCalendarSection({ draft }: { draft: OrgPolicyDraft }) {
+  const nav = useAdminNavText();
+  const { value, own, everyone } = draft.restriction(KEY);
+  const choice = choiceOf(value);
+  const set = (next: Choice) => draft.setRestriction(KEY, next === 'users' ? undefined : { locked: true, value: next === 'always' });
+
+  return (
+    <SettingsSection
+      id="out-of-office"
+      title={nav.section('org-calendars', 'out-of-office')}
+      description="An out-of-office reply with dates adds a busy event for that time to the user's calendar."
+    >
+      <SettingItem
+        label="Out-of-office blocks the calendar"
+        description="Always and Never take the choice away from users."
+      >
+        <div className="flex flex-col items-start gap-1 sm:items-end">
+          <select
+            id="org-ooo-block"
+            aria-label="Out-of-office blocks the calendar"
+            value={choice}
+            onChange={(e) => set(e.target.value as Choice)}
+            className="h-9 w-full max-w-xs rounded-md border border-input bg-background px-2 text-sm text-foreground sm:w-72"
+          >
+            {(Object.keys(LABELS) as Choice[]).map((c) => <option key={c} value={c}>{LABELS[c]}</option>)}
+          </select>
+          <InheritNote
+            draft={draft}
+            own={own}
+            everyone={LABELS[choiceOf(everyone)]}
+            onReset={() => draft.setRestriction(KEY, undefined)}
+          />
+        </div>
+      </SettingItem>
+      <div className={`space-y-1 ${noteClass}`} data-testid="org-ooo-notes">
+        <p>
+          Only replies set in Bulwark or another JMAP app count.{' '}
+          <a href={DOCS_URL} target="_blank" rel="noopener noreferrer" className={docsLinkClass}>
+            More about out-of-office
+          </a>
+        </p>
+      </div>
+    </SettingsSection>
+  );
+}

@@ -1,0 +1,135 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { Attachment as DecodedAttachment } from "postal-mime";
+import type { Email } from "@/lib/jmap/types";
+import { renderHooks } from "@/lib/plugin-hooks";
+import { dataUrlToBytes } from "@/lib/decoded-attachment";
+import { debug } from "@/lib/debug";
+
+export interface PluginRenderedBody {
+  /** HTML a crypto plugin (PGP, S/MIME) rendered for the message, unsanitized. */
+  html: string | null;
+  /** Plain text the plugin rendered, when it gave no HTML. */
+  text: string | null;
+  /** The decrypted parts, in postal-mime's shape: inline images by contentId, the rest as attachments. */
+  attachments: DecodedAttachment[];
+  /** The plugin can't vouch for this body: external content stays off, whatever the settings allow. */
+  blockExternal: boolean;
+}
+
+const NO_ATTACHMENTS: DecodedAttachment[] = [];
+const EMPTY: PluginRenderedBody = { html: null, text: null, attachments: NO_ATTACHMENTS, blockExternal: false };
+
+/**
+ * What onRenderEmailBody gets to see, for its effect's dependencies. A render can be a
+ * key operation (a smart card's PIN dialog, and two cancels in a row lock the key), so
+ * it runs once per message, not per object: mark-read replaces the object and changes
+ * only keywords. The list row and then the full message do differ here: a row has no
+ * headers or body structure, which is what a plugin recognises its mail by. A plugin
+ * that wants to render again for another reason has api.ui.rerenderEmail.
+ */
+export function pluginRenderKey(email: Email | null | undefined): string | null {
+  if (!email) return null;
+  const contentType = email.headers?.['content-type'] ?? email.headers?.['Content-Type'] ?? '';
+  const bodyLengths = Object.values(email.bodyValues ?? {}).map((part) => part.value?.length ?? 0);
+  return JSON.stringify([
+    email.sourceClientAccountId ?? '',
+    email.id,
+    email.blobId ?? '',
+    contentType,
+    email.bodyStructure ? 1 : 0,
+    email.bodyValues ? bodyLengths : null,
+    email.attachments?.length ?? null,
+  ]);
+}
+
+/**
+ * Crypto-plugin body takeover (S/MIME, PGP, ...). A privileged crypto plugin
+ * can fetch the raw message via api.jmap.fetchBlob, decrypt or verify it, and
+ * return a replaced body through the onRenderEmailBody hook; the host stays
+ * crypto-agnostic and the plugin shows its status in its email-banner slot.
+ * Used by the reader and by every unfolded conversation message, so a
+ * message a plugin decrypts in the one also shows decrypted in the other
+ * (#902). Re-runs when a plugin calls api.ui.rerenderEmail, e.g. after the
+ * user unlocked a key, and not when only the object changes (see
+ * pluginRenderKey). A body belongs to the message it was rendered for:
+ * another message shows none until its own render is back.
+ */
+export function usePluginRenderedBody(email: Email | null | undefined): PluginRenderedBody {
+  const key = pluginRenderKey(email);
+  const [result, setResult] = useState<{ key: string; body: PluginRenderedBody } | null>(null);
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    const bump = () => setNonce((n) => n + 1);
+    window.addEventListener('plugin:rerender-email', bump);
+    return () => window.removeEventListener('plugin:rerender-email', bump);
+  }, []);
+
+  useEffect(() => {
+    if (!email || key === null) return;
+    // No plugin renders bodies: nothing to ask, and no async round through the
+    // hook whose only outcome would be resetting state already reset.
+    if (renderHooks.onRenderEmailBody.size === 0) {
+      setResult(null);
+      return;
+    }
+    let cancelled = false;
+    const done = (body: PluginRenderedBody) => setResult({ key, body });
+
+    (async () => {
+      try {
+        const rawContentType = email.headers?.['content-type'] || email.headers?.['Content-Type'];
+        const contentType = Array.isArray(rawContentType) ? rawContentType[0] : rawContentType;
+        const result = await renderHooks.onRenderEmailBody.transform(
+          { html: '', text: '', attachments: [] as unknown[] },
+          {
+            id: email.id,
+            contentType,
+            bodyStructure: email.bodyStructure,
+            bodyValues: email.bodyValues,
+            attachments: email.attachments,
+            blobId: email.blobId,
+            from: email.from,
+          },
+        ) as {
+          html?: string;
+          text?: string;
+          attachments?: Array<{ name?: string; type?: string; size?: number; dataUrl?: string; cid?: string }>;
+          handledBy?: string;
+          blockExternalContent?: boolean;
+        };
+        if (cancelled) return;
+        if (!result || !result.handledBy) {
+          done(EMPTY);
+          return;
+        }
+        // The plugin's attachment shape, normalised into the postal-mime shape
+        // the download and inline-image code already understands.
+        const attachments = (Array.isArray(result.attachments) ? result.attachments : []).map((a) => ({
+          filename: a.name ?? null,
+          mimeType: a.type || 'application/octet-stream',
+          contentId: a.cid,
+          content: (a.dataUrl ? dataUrlToBytes(a.dataUrl) : null) ?? new Uint8Array(0),
+        } as unknown as DecodedAttachment));
+        done({
+          html: typeof result.html === 'string' && result.html ? result.html : null,
+          text: typeof result.text === 'string' && result.text ? result.text : null,
+          attachments: attachments.length > 0 ? attachments : NO_ATTACHMENTS,
+          blockExternal: result.blockExternalContent === true,
+        });
+      } catch (err) {
+        if (cancelled) return;
+        debug.error('onRenderEmailBody hook failed:', err);
+        done(EMPTY);
+      }
+    })();
+
+    return () => { cancelled = true; };
+    // The latest message is read inside; see pluginRenderKey for what should run this again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, nonce]);
+
+  return result && result.key === key ? result.body : EMPTY;
+}

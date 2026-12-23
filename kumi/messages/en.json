@@ -1,0 +1,8 @@
+{
+  "sidebar": { "files": "Drive" },
+  "files": { "title": "Drive" },
+  "settings": { "tabs": { "files": "Drive" } },
+  "global_search": { "scope_files": "Drive" },
+  "desktopUi": { "menu": { "files": "Drive" } },
+  "welcome": { "tip_sidebar_apps": "{apps} are in the bar at the top" }
+}

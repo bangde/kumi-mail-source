@@ -1,0 +1,180 @@
+/* Kumi Mail's frame: the dark top bar, and the panes as white cards on a grey
+   page. Keyed on data-kumi-* attributes, never on Bulwark's class names. */
+
+[data-kumi-shell], .kumi-sk-mail, .kumi-sk-page {
+  --kumi-canvas: #F4F4F7;
+  --kumi-card: #FFFFFF;
+  --kumi-line: rgba(0, 0, 0, 0.07);
+  --kumi-coral-text: #C2410C;
+  --kumi-tint: #FFF1EE;
+  --kumi-hover: rgba(20, 20, 26, 0.05);
+}
+.dark [data-kumi-shell], .dark .kumi-sk-mail, .dark .kumi-sk-page {
+  --kumi-canvas: #0F172A;
+  --kumi-card: #1E293B;
+  --kumi-line: #334155;
+  --kumi-coral-text: #FCA89F;
+  --kumi-tint: rgba(239, 93, 79, 0.16);
+  --kumi-hover: rgba(248, 250, 252, 0.07);
+}
+
+/* ---- Top bar (dark in both modes) ---- */
+.kumi-topbar {
+  /* Bulwark's own parts in it (search, bell, account) take the dark colours. */
+  --color-background: #1E293B;
+  --color-foreground: #F8FAFC;
+  --color-muted: rgba(248, 250, 252, 0.1);
+  --color-muted-foreground: #A3AEC2;
+  --color-accent: rgba(239, 93, 79, 0.2);
+  --color-accent-foreground: #FCA89F;
+  --color-border: #334155;
+  --color-input: #334155;
+  --color-popover: #1E293B;
+  --color-popover-foreground: #F8FAFC;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+  height: 52px;
+  padding-inline: 20px 16px;
+  background: #0F172A;
+  color: #F8FAFC;
+  position: relative;
+  z-index: 45;
+}
+header.kumi-topbar { display: flex; }
+.dark .kumi-topbar { background: #0B1120; box-shadow: inset 0 -1px #1E293B; }
+html[data-window-controls] .kumi-topbar { height: max(var(--titlebar-row-height), 52px); }
+
+.kumi-brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; border-radius: 8px; }
+.kumi-wordmark {
+  font-family: "Space Grotesk", Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 19px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; color: #FFFFFF; white-space: nowrap;
+}
+.kumi-wordmark > span { margin-inline-start: 4px; color: #94A3B8; }
+
+.kumi-tabs { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.kumi-tab {
+  position: relative; display: flex; align-items: center; gap: 7px; height: 34px; padding-inline: 13px;
+  border-radius: 100px; font-size: 14px; font-weight: 500; color: #A3AEC2; white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
+}
+a.kumi-tab:hover { color: #F8FAFC; background: rgba(248, 250, 252, 0.07); }
+.kumi-tab[aria-current="page"], .kumi-tab[data-on] { color: #FFFFFF; background: rgba(248, 250, 252, 0.14); font-weight: 600; }
+.kumi-tab-icon { display: none; width: 18px; height: 18px; }
+.kumi-tab-dot { position: absolute; top: 5px; inset-inline-end: 5px; width: 7px; height: 7px; border-radius: 50%; background: #EF5D4F; }
+
+.kumi-search { position: relative; display: flex; flex: 1 1 320px; min-width: 0; max-width: 640px; margin-inline: auto; }
+.kumi-topbar input[data-search-input] {
+  height: 36px; border-radius: 10px; border-color: transparent; background: rgba(248, 250, 252, 0.09); color: #F8FAFC; box-shadow: none;
+}
+.kumi-topbar input[data-search-input]::placeholder { color: #A3AEC2; }
+.kumi-topbar input[data-search-input]:hover { background: rgba(248, 250, 252, 0.13); }
+.kumi-topbar input[data-search-input]:focus-visible { background: #1E293B; border-color: #EF5D4F; }
+.kumi-filter { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: #A3AEC2; }
+.kumi-filter:hover { background: rgba(248, 250, 252, 0.1); color: #F8FAFC; }
+.kumi-filter.is-on { color: #FCA89F; background: rgba(239, 93, 79, 0.2); }
+.kumi-filter > span { position: absolute; top: -4px; inset-inline-end: -4px; min-width: 15px; height: 15px; border-radius: 8px; background: #EF5D4F; color: #FFF; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; }
+
+.kumi-tools { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.kumi-topbar .kumi-tool { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: #A3AEC2; transition: background-color 0.15s, color 0.15s; }
+.kumi-topbar .kumi-tool:hover, .kumi-topbar .kumi-tool[aria-expanded="true"] { background: rgba(248, 250, 252, 0.1); color: #F8FAFC; }
+.kumi-topbar .kumi-tool[aria-current="page"] { background: rgba(248, 250, 252, 0.14); color: #FFFFFF; }
+
+.kumi-topbar .kumi-account {
+  width: auto; max-width: 230px; height: 38px; margin-inline-start: 6px; padding: 3px 12px 3px 4px;
+  border: 1px solid #334155; border-radius: 100px;
+}
+[dir="rtl"] .kumi-topbar .kumi-account { padding: 3px 4px 3px 12px; }
+.kumi-topbar .kumi-account:hover { background: rgba(248, 250, 252, 0.07); }
+.kumi-topbar .kumi-account > span:first-child > * { width: 30px; height: 30px; font-size: 12px; }
+/* The signed-in person's initials in coral, whatever colour Bulwark picks. */
+.kumi-topbar .kumi-account > span:first-child > [style*="background"] { background-color: #EF5D4F !important; color: #FFFFFF !important; }
+.kumi-topbar .kumi-account p { font-size: 13px; line-height: 15px; }
+.kumi-topbar .kumi-account p + p { font-size: 11px; line-height: 13px; }
+
+.kumi-topbar :is(a, button):focus-visible { outline: 2px solid #FCA89F; outline-offset: 2px; }
+
+@media (max-width: 1180px) {
+  .kumi-topbar { gap: 10px; }
+  .kumi-topbar .kumi-account { width: 38px; padding: 3px; }
+  .kumi-topbar .kumi-account > :not(:first-child) { display: none; }
+}
+@media (max-width: 1000px) {
+  .kumi-wordmark, .kumi-tab-label { display: none; }
+  .kumi-tab { padding-inline: 10px; }
+  .kumi-tab-icon { display: block; }
+}
+
+/* ---- Page and cards ---- */
+[data-kumi-shell] { background: var(--kumi-canvas); --drawer-top: calc(var(--app-top-inset, 0px) + 52px); }
+
+[data-kumi-card] {
+  border: 1px solid var(--kumi-line);
+  border-radius: 16px;
+  background: var(--kumi-card);
+  overflow: hidden;
+  box-shadow: none;
+}
+/* In dark mode a card is lighter than the page, and the greys in it one step lighter again. */
+.dark [data-kumi-card] {
+  --color-background: #1E293B;
+  --color-secondary: #1E293B;
+  --color-muted: #2A3850;
+  --color-popover: #273449;
+}
+[data-kumi-card="page"] { margin: 16px; }
+[data-kumi-row] { padding: 16px 16px 16px 8px; }
+[dir="rtl"] [data-kumi-row] { padding: 16px 8px 16px 16px; }
+[data-kumi-row] [data-kumi-card="list"] { margin-inline-start: 8px; }
+[data-kumi-row] [data-kumi-card="reader"] { margin-inline-start: 14px; }
+/* Reading pane below the list. */
+.desk\:flex-col > [data-kumi-card="reader"] { margin-inline-start: 8px; margin-top: 14px; }
+/* Folded away, the list leaves no empty frame. */
+[data-kumi-card="list"][inert] { margin: 0; border-width: 0; }
+
+/* ---- Folder column ---- */
+[data-kumi-row] [data-window-drawer], [data-kumi-row] :has(> [data-folder-nav]) { border-inline-end-color: transparent; }
+[data-kumi-row] :has(> [data-folder-nav]):not([data-folder-drawer]) { background: var(--kumi-canvas); }
+.kumi-side-head { display: flex; align-items: center; gap: 6px; padding: 0 8px 10px; }
+.kumi-side-head[data-collapsed] { flex-direction: column; padding-inline: 4px; }
+[data-folder-drawer] .kumi-side-head { padding-top: 12px; }
+.kumi-compose {
+  display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-width: 0; height: 44px; padding-inline: 16px;
+  border-radius: 10px; background: #EF5D4F; color: #FFFFFF; font-size: 15px; font-weight: 600; transition: background-color 0.15s;
+}
+.kumi-compose > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kumi-compose:hover { background: #E14B3D; }
+.kumi-side-head[data-collapsed] .kumi-compose { flex: none; width: 40px; height: 40px; padding: 0; }
+
+[data-kumi-row] [data-folder-nav] [data-section-name] > [title] {
+  font-family: "JetBrains Mono", "Noto Sans Thai", ui-monospace, monospace;
+  font-size: 11px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-muted-foreground);
+}
+html[lang="th"] [data-kumi-row] [data-folder-nav] [data-section-name] > [title] { letter-spacing: 0.02em; }
+
+.kumi-storage { padding: 12px 16px 2px; font-size: 12px; color: var(--color-muted-foreground); }
+.kumi-storage > div { height: 6px; margin-top: 6px; border-radius: 3px; background: #E4E4EA; overflow: hidden; }
+.dark .kumi-storage > div { background: #334155; }
+.kumi-storage > div > div { height: 100%; border-radius: 3px; background: #EF5D4F; }
+.kumi-storage[data-level="full"] > div > div { background: var(--color-destructive); }
+
+/* ---- List heading ---- */
+.kumi-list-title { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; padding-inline: 4px; }
+.kumi-list-name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: "Space Grotesk", Inter, "Noto Sans Thai", ui-sans-serif, system-ui, sans-serif; font-size: 21px; font-weight: 700; letter-spacing: -0.03em;
+}
+.kumi-list-count { flex-shrink: 0; font-family: "JetBrains Mono", "Noto Sans Thai", ui-monospace, monospace; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-muted-foreground); }
+
+/* ---- While loading ---- */
+.kumi-topbar-sk { opacity: 1; }
+@media (min-width: 37.5rem) {
+  html:not([data-interface-layout="mountain-view"]) .kumi-sk-mail { padding: 16px; background: var(--kumi-canvas); gap: 14px; }
+  html:not([data-interface-layout="mountain-view"]) .kumi-sk-page { margin: 16px; border: 1px solid var(--kumi-line); border-radius: 16px; background: var(--kumi-card); }
+}
+
+/* Folder and tag rows: rounded, with the tint alone marking the open one. */
+[data-kumi-row] [data-folder-nav] .border-s-2 { border-inline-start-color: transparent; border-radius: 10px; }
+
+/* A page's own side panel (calendar, contacts, drive, settings) stays apart from the grey around the card. */
+:root:not(.dark) [data-kumi-card="page"] { --color-secondary: #FAFAFC; }

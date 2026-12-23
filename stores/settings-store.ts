@@ -1,0 +1,372 @@
+import { create } from 'zustand';
+import type { Density } from '@/lib/density';
+import { persist } from 'zustand/middleware';
+import { usePolicyStore } from './policy-store';
+import { writePushPreferences } from '@/lib/push-preferences';
+import { calendarHooks, settingsHooks } from '@/lib/plugin-hooks';
+import { BIRTHDAY_CALENDAR_ID } from '@/lib/birthday-calendar';
+import { orderForMailbox, type SortLevel } from '@/lib/message-list-order';
+import {
+  DEFAULT_SETTINGS,
+  builtInDefault,
+  hasOwn,
+  type InterfaceLayout,
+  type SettingsState,
+  type SidebarApp,
+} from './settings-state';
+import type { KeywordDefinition } from './settings-keywords';
+import { migrateSettings, normalizeStoredSettings } from './settings-migrations';
+import { adminPolicyPatch, adminPolicyReleasePatch, emailKeywordsChosenPatch } from './settings-policy';
+import { ACCESSIBILITY_DOM_KEYS, applyAccessibility, applyDensity, applyInterfaceLayout } from './settings-dom';
+import { createSettingsSyncActions, startSettingsSync, withUnstampedWrites } from './settings-sync';
+import { createSettingsBlobActions } from './settings-blob';
+
+/**
+ * Keys the app writes for its own bookkeeping rather than because the user
+ * changed a preference. Plugins are neither asked nor told about these: a
+ * plugin vetoing "the welcome banner was dismissed" would leave the banner
+ * stuck, and reporting it as a preference change is noise.
+ *
+ * How the line is drawn: a key belongs here when only the app writes it (a
+ * dismissed banner, a finished tour) and Settings shows no control for it.
+ * Everything else set through updateSetting is a user preference. When the
+ * app itself writes a user-facing key (a one-time migration, a default
+ * resolved on first connect), the caller passes `{ internal: true }`.
+ * Imports, resets and server loads have their own hooks (onSettingsImport,
+ * onSettingsReset, onSettingsSync) and do not fire per-key ones.
+ */
+const BOOKKEEPING_SETTING_KEYS = new Set<string>(['onboardingCompleted', 'tourCompleted', 'emailKeywordsChoiceTracked']);
+
+/**
+ * Turning proofreading off, overall or for one plugin, stops text going to a
+ * plugin: no plugin may hold that up (onBeforeSettingChange).
+ */
+function stopsSendingText(key: string, value: unknown, previous: unknown): boolean {
+  if (key === 'proofreading') return value === false;
+  if (key !== 'proofreadingPlugins' || !value || typeof value !== 'object') return false;
+  const before = (previous && typeof previous === 'object' ? previous : {}) as Record<string, unknown>;
+  return Object.entries(value as Record<string, unknown>).some(([id, on]) => on === false && before[id] !== false);
+}
+
+/**
+ * Runs a user's change to one preference through the plugin hooks: asks
+ * onBeforeSettingChange first (false keeps the old value), applies it, then
+ * tells onSettingChange. With no interceptor registered the change applies
+ * synchronously, so inputs bound to the store keep behaving as before.
+ */
+function changePreference(key: string, value: unknown, previous: unknown, apply: () => void): void {
+  const commit = () => {
+    apply();
+    void settingsHooks.onSettingChange.emit({ key, value, previous });
+  };
+  if (settingsHooks.onBeforeSettingChange.size === 0 || stopsSendingText(key, value, previous)) {
+    commit();
+    return;
+  }
+  void settingsHooks.onBeforeSettingChange.intercept({ key, value, previous }).then((allowed) => {
+    if (allowed) commit();
+  });
+}
+
+/** The address a trusted sender is kept as: from "Name <email>" the email, in lowercase. */
+function trustedSenderAddress(email: string): string {
+  const trimmed = email.trim();
+  const angleMatch = trimmed.match(/^(.+?)\s*<([^>]+)>$/);
+  return (angleMatch ? angleMatch[2] : trimmed).toLowerCase().trim();
+}
+
+// The colour goes out as stored: a palette key, or a custom #rrggbb picked in settings.
+function toKeywordViews(keywords: KeywordDefinition[]): { id: string; name: string; color: string }[] {
+  return keywords.map((k) => ({ id: k.id, name: k.label, color: k.color }));
+}
+
+
+export const useSettingsStore = create<SettingsState>()(
+  persist(
+    (set, get) => {
+      const applyVisualSettings = () => {
+        const state = get();
+        applyAccessibility(state);
+        applyDensity(state.density, state.interfaceLayout);
+        applyInterfaceLayout(state.interfaceLayout, state.density);
+      };
+
+      /** Sets what the admin policy changes; true when anything changed. */
+      const applyAdminPolicyPatch = (): boolean => {
+        const patch = adminPolicyPatch(
+          get() as unknown as Record<string, unknown>,
+          usePolicyStore.getState().policy,
+        );
+        if (Object.keys(patch).length === 0) return false;
+        withUnstampedWrites(() => set(patch as Partial<SettingsState>));
+        return true;
+      };
+
+      const applySetting = <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => {
+        set({ [key]: value } as Partial<SettingsState>);
+
+        // Text size, contrast, motion and the other visual accessibility
+        // settings live on <html> (lib/accessibility-settings.ts).
+        if (key === 'fontSize' || ACCESSIBILITY_DOM_KEYS.has(key)) {
+          applyAccessibility(get());
+        }
+
+        // Apply density to document root
+        if (key === 'density') {
+          applyDensity(value as Density, get().interfaceLayout);
+        }
+
+        // Swap the shell geometry. Mountain View's list-then-conversation
+        // layout is not written into `mailLayout`: see effectiveMailLayout().
+        if (key === 'interfaceLayout') {
+          applyInterfaceLayout(value as InterfaceLayout, get().density);
+        }
+
+        // Notify calendar plugins (e.g. calendar-agenda) when the virtual birthday calendar is toggled or recolored
+        if (key === 'showBirthdayCalendar' || key === 'birthdayCalendarColor') {
+          void calendarHooks.onCalendarChange.emit({
+            calendarId: BIRTHDAY_CALENDAR_ID,
+            change: key === 'showBirthdayCalendar' && !value ? 'removed' : 'updated',
+          });
+        }
+      };
+
+      return {
+      ...DEFAULT_SETTINGS,
+
+      updateSetting: (key, value, opts) => {
+        if (opts?.internal || BOOKKEEPING_SETTING_KEYS.has(key)) {
+          applySetting(key, value);
+          return;
+        }
+        changePreference(key, value, get()[key], () => {
+          applySetting(key, value);
+          // The user chose this value, so an admin default no longer replaces it.
+          const { explicitSettings } = get();
+          if (hasOwn(DEFAULT_SETTINGS, key) && key !== 'explicitSettings' && !explicitSettings.includes(key)) {
+            set({ explicitSettings: [...explicitSettings, key] });
+            // Whether the focus outline was chosen shows on <html> too.
+            if (ACCESSIBILITY_DOM_KEYS.has(key)) applyAccessibility(get());
+          }
+        });
+      },
+
+      applyAdminPolicy: (previous) => {
+        const released = previous
+          ? adminPolicyReleasePatch(get() as unknown as Record<string, unknown>, previous, usePolicyStore.getState().policy)
+          : {};
+        if (Object.keys(released).length > 0) {
+          withUnstampedWrites(() => set(released as Partial<SettingsState>));
+        }
+        if (applyAdminPolicyPatch() || Object.keys(released).length > 0) applyVisualSettings();
+      },
+
+      resetToDefaults: () => {
+        // The choice to keep settings in sync stays: the confirm says other
+        // devices change only when sync is on (settings-p2-18), and a reset
+        // turning sync back on would push these defaults to all of them.
+        const { savedSearches, settingsSyncDisabled } = get();
+        set({ ...DEFAULT_SETTINGS, savedSearches, settingsSyncDisabled });
+        // The defaults of this instance are the operator's, then the build's.
+        applyAdminPolicyPatch();
+        applyVisualSettings();
+        void settingsHooks.onSettingsReset.emit({});
+      },
+
+      resetSettings: (keys) => {
+        const own = keys.filter((key) => hasOwn(DEFAULT_SETTINGS, key) && key !== 'explicitSettings' && !BOOKKEEPING_SETTING_KEYS.has(key));
+        if (own.length === 0) return;
+        const before = get() as unknown as Record<string, unknown>;
+        const previous = Object.fromEntries(own.map((key) => [key, before[key]]));
+        const dropped = new Set(own);
+        set({
+          ...Object.fromEntries(own.map((key) => [key, builtInDefault(key)])),
+          explicitSettings: get().explicitSettings.filter((key) => !dropped.has(key)),
+        } as Partial<SettingsState>);
+        applyAdminPolicyPatch();
+        applyVisualSettings();
+        const after = get() as unknown as Record<string, unknown>;
+        for (const key of own) {
+          if (after[key] !== previous[key]) {
+            void settingsHooks.onSettingChange.emit({ key, value: after[key], previous: previous[key] });
+          }
+        }
+      },
+
+      ...createSettingsBlobActions(set, get, { applyAdminPolicyPatch, applyVisualSettings }),
+
+      // Folder icon methods
+      // These map-valued preferences go through updateSetting so plugins see
+      // them like any other preference change.
+      setFolderIcon: (mailboxId: string, icon: string) => {
+        get().updateSetting('folderIcons', { ...get().folderIcons, [mailboxId]: icon });
+      },
+
+      removeFolderIcon: (mailboxId: string) => {
+        const { [mailboxId]: _, ...rest } = get().folderIcons;
+        get().updateSetting('folderIcons', rest);
+      },
+
+      // Shared-calendar color override methods
+      setSharedCalendarColor: (key: string, color: string) => {
+        get().updateSetting('sharedCalendarColors', { ...get().sharedCalendarColors, [key]: color });
+      },
+
+      removeSharedCalendarColor: (key: string) => {
+        const { [key]: _, ...rest } = get().sharedCalendarColors;
+        get().updateSetting('sharedCalendarColors', rest);
+      },
+
+      // Trusted senders methods
+      addTrustedSender: (email: string) => {
+        const emailAddress = trustedSenderAddress(email);
+        const current = get().trustedSenders;
+        if (!current.includes(emailAddress)) {
+          set({ trustedSenders: [...current, emailAddress] });
+          void settingsHooks.onTrustedSenderChange.emit({ email: emailAddress, trusted: true });
+        }
+      },
+
+      removeTrustedSender: (email: string) => {
+        const emailAddress = trustedSenderAddress(email);
+        const current = get().trustedSenders;
+        if (!current.includes(emailAddress)) return;
+        set({ trustedSenders: current.filter(e => e !== emailAddress) });
+        void settingsHooks.onTrustedSenderChange.emit({ email: emailAddress, trusted: false });
+      },
+
+      isSenderTrusted: (email: string) => {
+        const emailAddress = trustedSenderAddress(email);
+        return get().trustedSenders.includes(emailAddress);
+      },
+
+      // Keyword methods. Each edit makes the list the user's own, so an
+      // admin default no longer replaces it (#1612).
+      addKeyword: (keyword: KeywordDefinition) => {
+        const current = get().emailKeywords;
+        if (current.some(k => k.id === keyword.id)) return;
+        set((state) => ({ emailKeywords: [...current, keyword], ...emailKeywordsChosenPatch(state) }));
+      },
+
+      updateKeyword: (id: string, updates: Partial<Omit<KeywordDefinition, 'id'>>) => {
+        set((state) => ({
+          emailKeywords: state.emailKeywords.map(k =>
+            k.id === id ? { ...k, ...updates } : k
+          ),
+          ...emailKeywordsChosenPatch(state),
+        }));
+      },
+
+      renameKeyword: (oldId: string, newKeyword: KeywordDefinition) => {
+        set((state) => ({
+          emailKeywords: state.emailKeywords.map(k =>
+            k.id === oldId ? newKeyword : k
+          ),
+          ...emailKeywordsChosenPatch(state),
+        }));
+      },
+
+      removeKeyword: (id: string) => {
+        set((state) => ({ emailKeywords: state.emailKeywords.filter(k => k.id !== id), ...emailKeywordsChosenPatch(state) }));
+      },
+
+      reorderKeywords: (keywords: KeywordDefinition[]) => {
+        set((state) => ({ emailKeywords: keywords, ...emailKeywordsChosenPatch(state) }));
+      },
+
+      getKeywordById: (id: string) => {
+        return get().emailKeywords.find(k => k.id === id);
+      },
+
+      // Sidebar Apps methods
+      addSidebarApp: (app: SidebarApp) => {
+        const current = get().sidebarApps;
+        if (current.some(a => a.id === app.id)) return;
+        get().updateSetting('sidebarApps', [...current, app]);
+      },
+
+      updateSidebarApp: (id: string, updates: Partial<Omit<SidebarApp, 'id'>>) => {
+        get().updateSetting('sidebarApps', get().sidebarApps.map(a =>
+          a.id === id ? { ...a, ...updates } : a
+        ));
+      },
+
+      removeSidebarApp: (id: string) => {
+        get().updateSetting('sidebarApps', get().sidebarApps.filter(a => a.id !== id));
+      },
+
+      reorderSidebarApps: (apps: SidebarApp[]) => {
+        get().updateSetting('sidebarApps', apps);
+      },
+
+      ...createSettingsSyncActions(set, get, { applyAdminPolicyPatch, applyVisualSettings }),
+      };
+    },
+    {
+      name: 'settings-storage',
+      version: 17,
+      migrate: migrateSettings,
+      onRehydrateStorage: () => {
+        return (state) => {
+          if (state) {
+            normalizeStoredSettings(state);
+            applyAccessibility(state);
+            applyDensity(state.density, state.interfaceLayout);
+            applyInterfaceLayout(state.interfaceLayout, state.density);
+          }
+        };
+      },
+    }
+  )
+);
+
+// Tag definitions change from the settings editor, from plugins (host-api
+// writes the store directly) and from imports and server loads. Watching the
+// list catches every path once instead of hooking each writer.
+useSettingsStore.subscribe((state, prev) => {
+  if (state.emailKeywords === prev.emailKeywords) return;
+  if (JSON.stringify(state.emailKeywords) === JSON.stringify(prev.emailKeywords)) return;
+  void settingsHooks.onKeywordChange.emit({ keywords: toKeywordViews(state.emailKeywords) });
+});
+
+// Initialize settings on load
+if (typeof window !== 'undefined') {
+  const store = useSettingsStore.getState();
+  applyAccessibility(store);
+  applyDensity(store.density, store.interfaceLayout);
+  applyInterfaceLayout(store.interfaceLayout, store.density);
+
+  // The service worker shows push notifications without this store, so it
+  // reads the sound preference from its own Cache store (#1289). Whether they
+  // show at all goes per login (NotificationActionsHost).
+  const pushSound = (s: SettingsState) => s.emailNotificationsEnabled && s.emailNotificationSound && !s.doNotDisturb;
+  let lastPushSound = pushSound(store);
+  void writePushPreferences({ sound: lastPushSound });
+  useSettingsStore.subscribe((state) => {
+    const sound = pushSound(state);
+    if (sound === lastPushSound) return;
+    lastPushSound = sound;
+    void writePushPreferences({ sound });
+  });
+
+  // The policy arrives after this store has rehydrated (and again with the
+  // full scope once signed in), so its defaults apply whenever it changes.
+  usePolicyStore.subscribe((policyState, prev) => {
+    if (policyState.policy === prev.policy) return;
+    useSettingsStore.getState().applyAdminPolicy(prev.policy);
+  });
+
+  // Change times and the push to the server (stores/settings-sync).
+  startSettingsSync(useSettingsStore);
+}
+
+/**
+ * The message-list order to request for a folder with the given role (#718):
+ * the configured levels when they apply to every folder or this is the Inbox,
+ * chronological otherwise. Pass null for views without a folder role (tag
+ * views, search) - those only pick the order up under the "all folders" scope.
+ */
+export function getMessageListOrderFor(role: string | null | undefined): SortLevel[] {
+  const { messageListOrder, messageListOrderScope } = useSettingsStore.getState();
+  return orderForMailbox(messageListOrder, messageListOrderScope, role);
+}

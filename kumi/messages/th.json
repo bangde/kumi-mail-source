@@ -1,0 +1,8 @@
+{
+  "sidebar": { "files": "ไดรฟ์" },
+  "files": { "title": "ไดรฟ์" },
+  "settings": { "tabs": { "files": "ไดรฟ์" } },
+  "global_search": { "scope_files": "ไดรฟ์" },
+  "desktopUi": { "menu": { "files": "ไดรฟ์" } },
+  "welcome": { "tip_sidebar_apps": "{apps} อยู่ในแถบด้านบน" }
+}
