@@ -48,7 +48,8 @@ describe('admin sign-in page', () => {
 
   it('puts the SSO button first and keeps the password as the second way in', () => {
     render(<AdminLoginForm passwordLogin sso />);
-    const buttons = screen.getAllByRole('button').map((b) => b.textContent);
+    // The ways in, in order; the show-password eye inside the field is not one.
+    const buttons = screen.getAllByRole('button').filter((b) => b.getAttribute('aria-controls') !== 'password').map((b) => b.textContent);
     expect(buttons).toEqual(['Sign in with SSO', 'Sign in with the password']);
     expect(screen.getByLabelText('Admin password')).toBeTruthy();
   });

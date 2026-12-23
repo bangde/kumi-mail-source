@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
-import { AlertCircle, UserShield } from '@/components/icons';
+import { AlertCircle, Eye, EyeOff, UserShield } from '@/components/icons';
 import { useConfig } from '@/hooks/use-config';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { getAccountSlotsActiveFirst } from '@/lib/auth/active-account-slot';
@@ -37,6 +37,7 @@ export function AdminLoginForm({ passwordLogin, sso, denied = false }: Props) {
   const router = useRouter();
   const locale = useLocale();
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(denied ? DENIED : '');
   const [loading, setLoading] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -147,13 +148,14 @@ export function AdminLoginForm({ passwordLogin, sso, denied = false }: Props) {
                 <label htmlFor="password" className="block text-sm font-medium text-foreground mb-1.5">
                   {sso ? 'Admin password' : 'Password'}
                 </label>
+                <div className="relative">
                 <input
                   id="password"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   dir="ltr"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground transition-all duration-200 placeholder:text-muted-foreground hover:border-muted-foreground focus-visible:outline-hidden focus-visible:border-ring rtl:text-right"
+                  className="flex h-10 w-full rounded-md border border-input bg-background ps-3 pe-10 py-2 text-sm text-foreground transition-all duration-200 placeholder:text-muted-foreground hover:border-muted-foreground focus-visible:outline-hidden focus-visible:border-ring rtl:text-right"
                   placeholder="Enter admin password"
                   required
                   autoFocus={!sso}
@@ -161,6 +163,18 @@ export function AdminLoginForm({ passwordLogin, sso, denied = false }: Props) {
                   aria-invalid={error ? true : undefined}
                   aria-describedby={error ? 'admin-login-error' : undefined}
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute end-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground transition-colors"
+                  aria-label="Show password"
+                  aria-pressed={showPassword}
+                  aria-controls="password"
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                </button>
+                </div>
               </div>
 
               <button
