@@ -31,6 +31,27 @@ export function LoginPasswordForm({ page, actions, kumiStep, onKumiNext }: Login
     }
     void handleSubmit(e);
   };
+  const submitButton = (
+      <Button
+        type="submit"
+        data-testid="login-submit"
+        variant={browserSignInPrimary ? "outline" : undefined}
+        className="w-full"
+        disabled={isLoading || (liteSsoRequired && oauthLoading)}
+      >
+        {isLoading || (liteSsoRequired && oauthLoading) ? (
+          <div className="flex items-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            {t("signing_in")}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <LogIn className="w-4 h-4" />
+            {liteSsoRequired ? t("sign_in_sso") : t("sign_in")}
+          </div>
+        )}
+      </Button>
+  );
   return (
     <form onSubmit={onSubmit} noValidate={kumiEmailStep} className="space-y-5" data-kumi-step={kumiStep}>
       <fieldset disabled={isLoading} className="space-y-4">
@@ -85,27 +106,11 @@ export function LoginPasswordForm({ page, actions, kumiStep, onKumiNext }: Login
         </div>
       </fieldset>
 
-      <KumiLoginActions step={kumiStep ?? "password"} busy={isLoading} forgotUrl={page.loginForgotPasswordUrl}>
-      <Button
-        type="submit"
-        data-testid="login-submit"
-        variant={browserSignInPrimary ? "outline" : undefined}
-        className="w-full"
-        disabled={isLoading || (liteSsoRequired && oauthLoading)}
-      >
-        {isLoading || (liteSsoRequired && oauthLoading) ? (
-          <div className="flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            {t("signing_in")}
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <LogIn className="w-4 h-4" />
-            {liteSsoRequired ? t("sign_in_sso") : t("sign_in")}
-          </div>
-        )}
-      </Button>
-      </KumiLoginActions>
+      {kumiStep ? (
+        <KumiLoginActions step={kumiStep} busy={isLoading} forgotUrl={page.loginForgotPasswordUrl}>
+          {submitButton}
+        </KumiLoginActions>
+      ) : submitButton}
 
       {(oauthMetadata || liteSsoOffered || otherOAuthServers(page).length > 0) && (
         <>

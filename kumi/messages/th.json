@@ -1,8 +1,44 @@
 {
-  "sidebar": { "files": "ไดรฟ์" },
-  "files": { "title": "ไดรฟ์" },
-  "settings": { "tabs": { "files": "ไดรฟ์" } },
-  "global_search": { "scope_files": "ไดรฟ์" },
-  "desktopUi": { "menu": { "files": "ไดรฟ์" } },
-  "welcome": { "tip_sidebar_apps": "{apps} อยู่ในแถบด้านบน" }
+  "sidebar": {
+    "files": "ไดรฟ์"
+  },
+  "files": {
+    "title": "ไดรฟ์"
+  },
+  "settings": {
+    "tabs": {
+      "files": "ไดรฟ์"
+    }
+  },
+  "global_search": {
+    "scope_files": "ไดรฟ์"
+  },
+  "desktopUi": {
+    "menu": {
+      "files": "ไดรฟ์"
+    }
+  },
+  "welcome": {
+    "tip_sidebar_apps": "{apps} อยู่ในแถบด้านบน"
+  },
+  "admin": {
+    "nav": {
+      "labels": {
+        "ai-providers": "ผู้ให้บริการ AI"
+      },
+      "descriptions": {
+        "ai-providers": "คีย์ โมเดล และ AI ที่ตอบสำหรับแต่ละบริษัท"
+      },
+      "sections": {
+        "ai-providers": {
+          "switch": "ผู้ช่วย AI",
+          "providers": "ผู้ให้บริการ",
+          "compare": "เปรียบเทียบ",
+          "companies": "บริษัท",
+          "location": "ตำแหน่งที่ตั้ง",
+          "check": "ตรวจสอบกล่องจดหมาย"
+        }
+      }
+    }
+  }
 }

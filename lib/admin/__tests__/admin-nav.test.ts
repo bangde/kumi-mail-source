@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mergeMessages } from '@/i18n/merge-messages';
 import { ADMIN_PAGES, ADMIN_PAGE_IDS, adminPath, isAdminPageId, isAdminPanelPath, parseAdminPath } from '../admin-nav';
 
 describe('admin page URLs', () => {
@@ -74,7 +75,9 @@ describe('admin page URLs', () => {
   });
 
   it('has a name in the catalog for every page and section, which the sidebar and the page heading read', () => {
-    const nav = JSON.parse(readFileSync(join(process.cwd(), 'locales/en/common.json'), 'utf8')).admin.nav;
+    const read = (file: string) => JSON.parse(readFileSync(join(process.cwd(), file), 'utf8'));
+    // Kumi's own page has its names in Kumi's catalog, which the app lays over Bulwark's.
+    const nav = (mergeMessages(read('locales/en/common.json'), read('kumi/messages/en.json')) as { admin: { nav: Record<string, Record<string, never>> } }).admin.nav;
     for (const page of ADMIN_PAGES) {
       expect(nav.labels[page.id], page.id).toEqual(expect.any(String));
       expect(nav.descriptions[page.id], page.id).toEqual(expect.any(String));

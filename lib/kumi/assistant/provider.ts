@@ -1,6 +1,5 @@
 // What the Kumi Assistant asks of an AI. The route only knows this interface,
-// so a local model can replace Claude by adding a class and naming it in
-// config.ts.
+// so another AI is one more class, named in catalog.ts and router.ts.
 
 export interface AssistantMessage {
   from: string;
@@ -44,6 +43,14 @@ export interface MeetingProposal {
 
 export interface AiCallOptions {
   signal?: AbortSignal;
+  /** Called once the provider has said what the request used, also for an answer that is then refused as cut or declined. */
+  onUsage?: (usage: AiUsage) => void;
+}
+
+export interface AiUsage {
+  inputTokens: number;
+  /** Thinking included. */
+  outputTokens: number;
 }
 
 export interface AiProvider {
@@ -54,11 +61,15 @@ export interface AiProvider {
   detectMeeting(request: MeetingRequest, options?: AiCallOptions): Promise<MeetingProposal | null>;
 }
 
-export type AiErrorCode = 'declined' | 'too_long' | 'busy' | 'sign_in' | 'failed';
+export type AiErrorCode = 'declined' | 'too_long' | 'busy' | 'sign_in' | 'provider_limit' | 'failed';
 
 export class AiError extends Error {
-  constructor(readonly code: AiErrorCode, message: string, options?: { cause?: unknown }) {
+  /** What the provider itself said, for the admin only: never logged, never sent to a user. */
+  readonly detail: string;
+
+  constructor(readonly code: AiErrorCode, message: string, options?: { cause?: unknown; detail?: string }) {
     super(message, options);
     this.name = 'AiError';
+    this.detail = options?.detail ?? '';
   }
 }

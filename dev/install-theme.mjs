@@ -1,9 +1,10 @@
+/* global process, console, fetch, URL, FormData, Blob */
 // Installs kumi/theme as an admin theme and makes it the default (light/dark follow the system).
 // Uses the admin password from dev/.secrets.env (never printed). Usage: node dev/install-theme.mjs
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const base = process.env.KUMI_URL || 'http://127.0.0.1:3000';
-const secrets = Object.fromEntries(readFileSync(new URL('./.secrets.env', import.meta.url), 'utf8')
+const secrets = Object.fromEntries(readFileSync(process.env.KUMI_SECRETS || new URL('./.secrets.env', import.meta.url), 'utf8')
   .split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 const zip = '/tmp/kumi-theme.zip';
 execFileSync('rm', ['-f', zip]);

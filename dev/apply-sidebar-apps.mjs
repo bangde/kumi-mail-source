@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 
 const base = process.env.KUMI_URL || 'http://127.0.0.1:3080';
-const secrets = Object.fromEntries(readFileSync(new URL('./.secrets.env', import.meta.url), 'utf8')
+const secrets = Object.fromEntries(readFileSync(process.env.KUMI_SECRETS || new URL('./.secrets.env', import.meta.url), 'utf8')
   .split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 const apps = JSON.parse(readFileSync(new URL('../kumi/policy/sidebar-apps.json', import.meta.url), 'utf8'));
 const h = { Origin: base, 'Content-Type': 'application/json' };

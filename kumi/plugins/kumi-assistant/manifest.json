@@ -1,7 +1,7 @@
 {
   "id": "kumi-assistant",
   "name": "Kumi Assistant",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Kumi Crew",
   "description": "Summaries, reply drafts and meetings from the open conversation, and what Twenty knows about its sender.",
   "type": "ui-extension",
@@ -58,7 +58,7 @@
       "last_name": "Last name",
       "company": "Company",
       "company_hint": "Leave empty for none. Added to Twenty if it is not there yet.",
-      "ai_not_set_up": "Not set up yet. Your administrator needs to add a Claude sign-in or key on the server.",
+      "ai_not_set_up": "Not set up yet. Your administrator needs to add an AI provider.",
       "twenty_not_set_up": "Not set up yet. Your administrator needs to add the Twenty address and key on the server.",
       "all_off": "The assistant is switched off.",
       "error_failed": "That did not work. Please try again.",
@@ -75,7 +75,9 @@
       "error_event": "The event could not be added.",
       "reply_to": "Reply to",
       "reply_all": "Everyone",
-      "reply_sender": "Sender only"
+      "reply_sender": "Sender only",
+      "answered_by": "Answered by {name}",
+      "error_provider_limit": "Today's AI limit is used up. Please try again tomorrow."
     },
     "th": {
       "ai_title": "ผู้ช่วย AI",
@@ -116,7 +118,7 @@
       "last_name": "นามสกุล",
       "company": "บริษัท",
       "company_hint": "เว้นว่างได้ ถ้ายังไม่มีใน Twenty จะเพิ่มให้",
-      "ai_not_set_up": "ยังไม่ได้ตั้งค่า ผู้ดูแลระบบต้องเพิ่มการเข้าสู่ระบบหรือคีย์ของ Claude บนเซิร์ฟเวอร์",
+      "ai_not_set_up": "ยังไม่ได้ตั้งค่า ผู้ดูแลระบบต้องเพิ่มผู้ให้บริการ AI",
       "twenty_not_set_up": "ยังไม่ได้ตั้งค่า ผู้ดูแลระบบต้องเพิ่มที่อยู่และคีย์ของ Twenty บนเซิร์ฟเวอร์",
       "all_off": "ปิดผู้ช่วยอยู่",
       "error_failed": "ไม่สำเร็จ กรุณาลองอีกครั้ง",
@@ -133,7 +135,9 @@
       "error_event": "เพิ่มนัดหมายไม่ได้",
       "reply_to": "ตอบกลับถึง",
       "reply_all": "ทุกคน",
-      "reply_sender": "ผู้ส่งเท่านั้น"
+      "reply_sender": "ผู้ส่งเท่านั้น",
+      "answered_by": "ตอบโดย {name}",
+      "error_provider_limit": "วันนี้ใช้ AI ครบจำนวนแล้ว กรุณาลองใหม่พรุ่งนี้"
     }
   }
 }

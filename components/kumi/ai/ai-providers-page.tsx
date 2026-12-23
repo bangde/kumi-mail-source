@@ -1,0 +1,176 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { useAdminNavText } from '@/components/admin/admin-nav-text';
+import { ConfigNote } from '@/components/admin/config-items';
+import { EmptyState } from '@/components/admin/empty-state';
+import { useAdminFeedback } from '@/components/admin/feedback';
+import { AdminPageHeader } from '@/components/admin/page-header';
+import { AdminSaveBar } from '@/components/admin/save-bar';
+import { AdminBodySkeleton } from '@/components/boot-skeleton/admin-skeleton';
+import { SettingItem, SettingsSection, ToggleSwitch } from '@/components/settings/settings-section';
+import { Button } from '@/components/ui/button';
+import { apiFetch } from '@/lib/browser-navigation';
+import type { ProviderId } from '@/lib/kumi/assistant/catalog';
+import type { AiSettings } from '@/lib/kumi/assistant/settings';
+import { useAdminUnsavedChanges } from '@/stores/admin-unsaved-store';
+import { CheckUser, Companies } from './companies';
+import { Compare } from './compare';
+import { ProviderCard } from './provider-card';
+import type { AiView } from './types';
+
+/** One call to the page's route; a refusal becomes an Error with the server's sentence. */
+async function call<T>(method: 'GET' | 'PUT' | 'POST', body?: unknown): Promise<T> {
+  const response = await apiFetch('/api/admin/kumi-ai', {
+    method,
+    ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+  });
+  const data = await response.json().catch(() => null) as (T & { error?: string }) | null;
+  if (!response.ok || !data) throw new Error(data?.error ?? 'The server did not answer.');
+  return data;
+}
+const ask = <T,>(body: Record<string, unknown>) => call<T>('POST', body);
+
+export function AiProvidersPage() {
+  const nav = useAdminNavText();
+  const feedback = useAdminFeedback();
+  const [view, setView] = useState<AiView | null>(null);
+  const [draft, setDraft] = useState<AiSettings | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setFailed(false);
+    try {
+      setView(await call<AiView>('GET'));
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const dirty = view !== null && draft !== null && JSON.stringify(draft) !== JSON.stringify(view.settings);
+  useAdminUnsavedChanges('ai-providers', dirty);
+
+  const header = <AdminPageHeader title={nav.page('ai-providers')} description={nav.description('ai-providers')} />;
+  if (!view) {
+    return (
+      <div>
+        {header}
+        {failed
+          ? <EmptyState title="Could not load the AI providers" action={<Button type="button" size="sm" onClick={() => void load()}>Retry</Button>} />
+          : <AdminBodySkeleton status="Loading" />}
+      </div>
+    );
+  }
+
+  const settings = draft ?? view.settings;
+  const change = (part: Partial<AiSettings>) => setDraft({ ...settings, ...part });
+  const save = async () => {
+    setSaving(true);
+    try {
+      setView(await call<AiView>('PUT', settings));
+      setDraft(null);
+      feedback({ type: 'success', text: 'AI providers saved.' });
+    } catch (error) {
+      feedback({ type: 'error', text: error instanceof Error ? error.message : 'Not saved.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+  /** Keys are saved on their own, at once; edits elsewhere on the page stay. */
+  const onKey = async (id: ProviderId, key: string | null) => {
+    setView(await ask<AiView>(key === null ? { action: 'delete-key', provider: id } : { action: 'set-key', provider: id, key }));
+    feedback({ type: 'success', text: key === null ? 'Key removed.' : 'Key saved.' });
+    return true;
+  };
+  const move = (id: ProviderId, by: -1 | 1) => {
+    const order = [...settings.order];
+    const at = order.indexOf(id);
+    [order[at], order[at + by]] = [order[at + by], order[at]];
+    change({ order });
+  };
+  const makeMain = (id: ProviderId) => {
+    change({
+      order: [id, ...settings.order.filter((other) => other !== id)],
+      providers: { ...settings.providers, [id]: { ...settings.providers[id], inUse: true } },
+    });
+    feedback({ type: 'success', text: 'Put first. Save to use it.' });
+  };
+  const used = settings.order.filter((id) => settings.providers[id].inUse);
+
+  return (
+    <div>
+      {header}
+      <div className="space-y-10">
+        <SettingsSection id="switch" title={nav.section('ai-providers', 'switch')}>
+          <SettingItem
+            label="AI assistant for users"
+            description={view.lockedOff
+              ? 'Locked off by KUMI_ASSISTANT_AI on the server. You can still test and compare here.'
+              : `Off hides the AI card for everyone; you can still test and compare here. Each user has ${view.userLimit} requests a day.`}
+          >
+            <ToggleSwitch checked={settings.on && !view.lockedOff} disabled={view.lockedOff} onChange={(on) => change({ on })} />
+          </SettingItem>
+          {view.noThirdParty && <ConfigNote tone="warning">This server is set to contact no outside services, so only a local model on your own network works.</ConfigNote>}
+          {view.readOnly && <ConfigNote tone="warning">The server&apos;s settings are read-only, so nothing can be saved here.</ConfigNote>}
+        </SettingsSection>
+
+        <SettingsSection
+          id="providers"
+          title={nav.section('ai-providers', 'providers')}
+          description="The switch decides whether users' email may go to a provider. The first one that is on answers. If it is down, refuses the key or reaches its limit, the same email goes to the next one."
+        >
+          <div className="space-y-3">
+            {settings.order.map((id, i) => (
+              <ProviderCard
+                key={id}
+                id={id}
+                place={used.includes(id) ? used.indexOf(id) + 1 : null}
+                value={settings.providers[id]}
+                view={view}
+                first={i === 0}
+                last={i === settings.order.length - 1}
+                dirty={dirty}
+                onChange={(value) => change({ providers: { ...settings.providers, [id]: { ...settings.providers[id], ...value } } })}
+                onMove={(by) => move(id, by)}
+                onKey={onKey}
+                ask={ask}
+              />
+            ))}
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          id="compare"
+          title={nav.section('ai-providers', 'compare')}
+          description="Send the same email to several providers and see their answers, speed and cost side by side."
+        >
+          <Compare view={view} order={settings.order} dirty={dirty} ask={ask} onMain={makeMain} />
+        </SettingsSection>
+
+        <SettingsSection
+          id="companies"
+          title={nav.section('ai-providers', 'companies')}
+          description="Which providers each company may use. The first company that names a mailbox counts. A provider whose rules leave out one of the company's countries is skipped, even when it is ticked."
+        >
+          <Companies settings={settings} onChange={change} />
+        </SettingsSection>
+
+        <SettingsSection id="location" title={nav.section('ai-providers', 'location')}>
+          <SettingItem
+            label="Also check where the user is"
+            description={`Skips providers that may not be used in the user's current country, so the next allowed one answers. It needs Cloudflare in front of the app. ${view.country ? `Cloudflare puts you in ${view.country}.` : 'No location reached the server for you, so with this on only a local model would answer you.'}`}
+          >
+            <ToggleSwitch checked={settings.checkLocation} onChange={(checkLocation) => change({ checkLocation })} />
+          </SettingItem>
+        </SettingsSection>
+
+        <SettingsSection id="check" title={nav.section('ai-providers', 'check')} description="See which provider a mailbox gets, and why not the others.">
+          <CheckUser ask={ask} dirty={dirty} location={settings.checkLocation} />
+        </SettingsSection>
+      </div>
+      <AdminSaveBar dirty={dirty} saving={saving} onSave={() => void save()} onDiscard={() => setDraft(null)} />
+    </div>
+  );
+}

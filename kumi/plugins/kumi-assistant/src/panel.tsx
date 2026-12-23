@@ -11,7 +11,7 @@ const { useEffect, useState } = React;
 const t = (key: string, vars?: Record<string, string | number>) => api.i18n.t(key, vars);
 
 const ERRORS = new Set([
-  'declined', 'too_long', 'busy', 'sign_in', 'daily_limit', 'twenty_sign_in', 'twenty_unreachable', 'twenty_failed', 'not_set_up', 'off',
+  'declined', 'too_long', 'busy', 'sign_in', 'daily_limit', 'provider_limit', 'twenty_sign_in', 'twenty_unreachable', 'twenty_failed', 'not_set_up', 'off',
 ]);
 
 /** One request to the assistant's route; failures become a sentence for the user. */
@@ -39,6 +39,8 @@ function AiCard({ email }: { email: EmailReadView }) {
   const [error, setError] = useState('');
   const [truncated, setTruncated] = useState(false);
   const [summary, setSummary] = useState('');
+  /** Who answered last: that provider got the email. */
+  const [by, setBy] = useState('');
   const [drafting, setDrafting] = useState(false);
   const [tone, setTone] = useState<DraftTone>('friendly');
   const [wish, setWish] = useState('');
@@ -54,6 +56,7 @@ function AiCard({ email }: { email: EmailReadView }) {
   const run = async (job: Job, work: (thread: unknown) => Promise<void>) => {
     setBusy(job);
     setError('');
+    setBy('');
     try {
       const read = await readThread(api.email, email);
       setTruncated(read.truncated);
@@ -66,17 +69,22 @@ function AiCard({ email }: { email: EmailReadView }) {
   };
 
   const summarise = () => run('summarise', async (thread) => {
-    setSummary((await ask<{ text: string }>('summarise', { thread })).text);
+    const answer = await ask<{ text: string; by?: string }>('summarise', { thread });
+    setSummary(answer.text);
+    setBy(answer.by ?? '');
   });
   const draft = () => run('draft', async (thread) => {
     const self = await api.user.getSelf().catch(() => null);
     const replyAs = self ? (self.name ? `${self.name} <${self.email}>` : self.email) : '';
-    const { text } = await ask<{ text: string }>('draft', { thread, tone, instructions: wish, replyAs });
+    const { text, by: name } = await ask<{ text: string; by?: string }>('draft', { thread, tone, instructions: wish, replyAs });
+    setBy(name ?? '');
     await api.compose.reply(email.id, { text, all: replyChoice === 'all' });
     setDrafting(false);
   });
   const spot = () => run('meeting', async (thread) => {
-    setMeeting((await ask<{ meeting: MeetingProposal | null }>('meeting', { thread, timeZone: api.i18n.timeZone })).meeting);
+    const answer = await ask<{ meeting: MeetingProposal | null; by?: string }>('meeting', { thread, timeZone: api.i18n.timeZone });
+    setMeeting(answer.meeting);
+    setBy(answer.by ?? '');
   });
 
   return (
@@ -113,6 +121,7 @@ function AiCard({ email }: { email: EmailReadView }) {
         {meeting === null && <Text tone="muted">{t('no_meeting')}</Text>}
         {meeting && <MeetingForm proposal={meeting} onDone={() => setMeeting(undefined)} />}
         {truncated && <Text size="xs" tone="muted">{t('truncated')}</Text>}
+        {by && <Text size="xs" tone="muted">{t('answered_by', { name: by })}</Text>}
         <Text size="xs" tone="muted">{t('ai_hint')}</Text>
       </Stack>
     </Card>

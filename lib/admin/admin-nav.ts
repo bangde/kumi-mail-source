@@ -15,6 +15,7 @@ export const ADMIN_PAGE_IDS = [
   'settings',
   'auth',
   'branding',
+  'ai-providers',
   'policy',
   'organisation',
   'org-signatures',
@@ -108,6 +109,19 @@ export const ADMIN_PAGES: readonly AdminPageDef[] = [
       { id: 'fonts', keywords: 'font face typeface family woff woff2 ttf otf theme' },
       { id: 'pwa', keywords: 'pwa icon screenshot short name description theme colour background colour install' },
       { id: 'company', keywords: 'company name imprint privacy policy website url' },
+    ],
+  },
+  {
+    id: 'ai-providers',
+    group: 'top',
+    keywords: 'ai assistant claude anthropic openai chatgpt gpt gemini google grok xai deepseek local llm ollama model key api provider',
+    sections: [
+      { id: 'switch', keywords: 'on off enable disable' },
+      { id: 'providers', keywords: 'key model order main backup fallback daily limit cost usage' },
+      { id: 'compare', keywords: 'test speed price side by side' },
+      { id: 'companies', keywords: 'client domain allowed country hong kong thailand' },
+      { id: 'location', keywords: 'country cloudflare geo' },
+      { id: 'check', keywords: 'mailbox user which provider' },
     ],
   },
   {

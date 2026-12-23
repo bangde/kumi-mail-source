@@ -1,8 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
-import path from 'node:path';
-import { ClaudeProvider } from './claude-provider';
-import type { AiProvider } from './provider';
+import { isSetUp, providersFor, type Place, type Settings } from './router';
 import { TwentyClient } from './twenty';
 
 /** off: switched off by the admin. not_set_up: on, but a key or an address is missing. */
@@ -11,26 +7,14 @@ export type CardState = 'ready' | 'not_set_up' | 'off';
 const isOff = (value: string | undefined) => /^(off|false|0|no)$/i.test(value?.trim() ?? '');
 const list = (value: string | undefined) => (value ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
-/** Whether the SDK will find a sign-in: a key or token, or a profile saved by `ant auth login`. Nothing is read from it. */
-function hasClaudeSignIn(): boolean {
-  if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE) return true;
-  const configs = path.join(process.env.ANTHROPIC_CONFIG_DIR || path.join(homedir(), '.config', 'anthropic'), 'configs');
-  try {
-    return existsSync(configs) && readdirSync(configs).some((name) => name.endsWith('.json'));
-  } catch {
-    return false;
-  }
-}
+/** KUMI_ASSISTANT_AI=off: no user gets the AI, whatever the AI providers page says. */
+export const aiLockedOff = () => isOff(process.env.KUMI_ASSISTANT_AI);
 
-export function aiState(): CardState {
-  if (isOff(process.env.KUMI_ASSISTANT_AI)) return 'off';
-  return hasClaudeSignIn() ? 'ready' : 'not_set_up';
-}
-
-let provider: AiProvider | null = null;
-/** The one place that names the AI: return another AiProvider here to replace Claude. */
-export function aiProvider(): AiProvider {
-  return (provider ??= new ClaudeProvider());
+export function aiState(settings: Settings, user: string, place: Place): CardState {
+  if (aiLockedOff() || !settings.on) return 'off';
+  if (providersFor(settings, user, place).length > 0) return 'ready';
+  // "Not set up" is for an admin who hasn't finished; someone who may not use what is there sees no card.
+  return settings.order.some((id) => settings.providers[id].inUse && isSetUp(settings, id)) || place.noThirdParty ? 'off' : 'not_set_up';
 }
 
 const DEFAULT_DAILY_LIMIT = 200;

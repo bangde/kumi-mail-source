@@ -1,0 +1,139 @@
+// The AI providers Kumi Mail knows. Plain data, read by the server and by the
+// admin page, so no keys and no Node modules here.
+
+export const PROVIDER_IDS = ['claude', 'openai', 'gemini', 'gemini-cloud', 'grok', 'deepseek', 'local'] as const;
+export type ProviderId = (typeof PROVIDER_IDS)[number];
+
+export const isProviderId = (value: unknown): value is ProviderId => (PROVIDER_IDS as readonly unknown[]).includes(value);
+
+export interface ModelInfo {
+  id: string;
+  /** US dollars per million tokens, list price. */
+  input: number;
+  output: number;
+}
+
+export interface ProviderInfo {
+  id: ProviderId;
+  name: string;
+  /** Who gets the email, for the small print. */
+  company: string;
+  /** Suggestions; the first is the default. The page can load the provider's own list. */
+  models: readonly ModelInfo[];
+  /** Where a key is made. */
+  keyUrl: string;
+  /** What the provider's own pages say about where it may be used. */
+  rules: string;
+  rulesUrl: string;
+  /** Where the provider may be used, as ISO codes; '*' for anywhere. A country missing here counts as not allowed. The admin can change it. */
+  countries: readonly string[];
+}
+
+/** When the prices and the country lists below were read. */
+export const CATALOG_CHECKED = '2026-12-23';
+
+// On Anthropic's, OpenAI's and Google's lists alike. Not the whole lists: the
+// ones this product's clients are likely to need. Hong Kong, Macau and
+// mainland China are on none of the three.
+const COMMON = [
+  'AE', 'AU', 'CA', 'CH', 'DE', 'ES', 'FR', 'GB', 'ID', 'IN', 'IT', 'JP', 'KH', 'KR', 'LA', 'MY', 'NL', 'NZ', 'PH', 'SG', 'TH', 'TW', 'US', 'VN',
+] as const;
+
+export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
+  claude: {
+    id: 'claude',
+    name: 'Claude',
+    company: 'Anthropic',
+    models: [
+      { id: 'claude-opus-5-5', input: 4, output: 20 },
+      { id: 'claude-opus-5-6', input: 4, output: 20 },
+      { id: 'claude-sonnet-5-6', input: 2, output: 10 },
+      { id: 'claude-haiku-5-5', input: 0.1, output: 0.5 },
+    ],
+    keyUrl: 'https://platform.claude.com/settings/keys',
+    rules: 'Not offered in Hong Kong, Macau or mainland China. The rule also covers companies registered there, run from there, or majority-owned from there, wherever their staff are.',
+    rulesUrl: 'https://www.anthropic.com/legal/supported-regions',
+    countries: COMMON,
+  },
+  openai: {
+    id: 'openai',
+    name: 'OpenAI',
+    company: 'OpenAI',
+    models: [
+      { id: 'gpt-6.2-sol', input: 2, output: 10 },
+      { id: 'gpt-6.3-astra', input: 8, output: 40 },
+      { id: 'gpt-6.1-terra', input: 1, output: 5 },
+      { id: 'gpt-6-luna', input: 0.1, output: 0.5 },
+    ],
+    keyUrl: 'https://platform.openai.com/api-keys',
+    rules: 'Not offered in Hong Kong, Macau or mainland China. OpenAI can block an account that is used from there.',
+    rulesUrl: 'https://developers.openai.com/api/docs/supported-countries',
+    countries: [...COMMON, 'MM'],
+  },
+  gemini: {
+    id: 'gemini',
+    name: 'Gemini',
+    company: 'Google',
+    models: [
+      { id: 'gemini-3.8-flash', input: 0.75, output: 3.75 },
+      { id: 'gemini-4-hydrogen', input: 1.5, output: 7.5 },
+    ],
+    keyUrl: 'https://aistudio.google.com/apikey',
+    rules: 'Not offered in Hong Kong, Macau or mainland China; Google points to Gemini on Google Cloud there. Use a paid key: Google uses what is sent with a free key to improve its products.',
+    rulesUrl: 'https://ai.google.dev/gemini-api/docs/available-regions',
+    countries: COMMON,
+  },
+  'gemini-cloud': {
+    id: 'gemini-cloud',
+    name: 'Gemini on Google Cloud',
+    company: 'Google Cloud',
+    models: [
+      { id: 'gemini-3.8-flash', input: 0.75, output: 3.75 },
+      { id: 'gemini-4-hydrogen', input: 1.5, output: 7.5 },
+    ],
+    keyUrl: 'https://console.cloud.google.com/apis/credentials',
+    rules: 'The Gemini for Hong Kong clients: Google sends places without the Gemini API here, and Google Cloud has a Hong Kong region. Needs a Google Cloud API key.',
+    rulesUrl: 'https://docs.cloud.google.com/vertex-ai/docs/general/locations',
+    countries: [...COMMON, 'HK'],
+  },
+  grok: {
+    id: 'grok',
+    name: 'Grok',
+    company: 'xAI',
+    models: [{ id: 'grok-4.7', input: 2, output: 6 }],
+    keyUrl: 'https://console.x.ai',
+    rules: 'xAI publishes no list of countries for its API. Ask xAI before you add Hong Kong.',
+    rulesUrl: 'https://x.ai/legal',
+    countries: COMMON,
+  },
+  deepseek: {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    company: 'DeepSeek (China)',
+    models: [
+      { id: 'deepseek-flash', input: 0.3, output: 1.2 },
+      { id: 'deepseek-v4-pro', input: 1.32, output: 3.96 },
+    ],
+    keyUrl: 'https://platform.deepseek.com/api_keys',
+    rules: 'Email sent to it is handled in mainland China, under Chinese law. Ask a client before you use it for their email.',
+    rulesUrl: 'https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html',
+    countries: [...COMMON, 'HK'],
+  },
+  local: {
+    id: 'local',
+    name: 'Local model',
+    company: 'your own computer',
+    models: [],
+    keyUrl: '',
+    rules: 'Email stays on your own network. Works with Ollama, LM Studio, vLLM and anything else that offers the OpenAI chat API.',
+    rulesUrl: '',
+    countries: ['*'],
+  },
+};
+
+/** The list price of a request in US dollars, or null for a model without a known price. */
+export function listPrice(id: ProviderId, model: string, inputTokens: number, outputTokens: number): number | null {
+  if (id === 'local') return 0;
+  const known = PROVIDERS[id].models.find((m) => m.id === model);
+  return known ? (inputTokens * known.input + outputTokens * known.output) / 1_000_000 : null;
+}

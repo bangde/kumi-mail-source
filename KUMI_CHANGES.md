@@ -65,16 +65,27 @@ Screenshots: `dev/start-mock.sh`, then `node dev/shots-layout.mjs` (writes `scre
 - AI card: summarise, draft a reply (opens the composer, never sends), spot a meeting (creates the event only after "Add to calendar", no invitations). Nothing goes to the AI before a button is pressed.
 - Twenty card: who the sender is, open opportunities, latest notes; adds a person (and company) only on "Save to Twenty".
 - `app/api/kumi-assistant/route.ts` is the only door: same origin, signed-in users of the configured mail server, daily limit per user (24 hours from the first use, in memory). Keys stay on the server and no email text is logged.
-- `lib/kumi/assistant/`: `provider.ts` (the `AiProvider` interface), `claude-provider.ts`, `twenty.ts`, `config.ts`. To use a local model, write another `AiProvider` and return it from `aiProvider()` in `config.ts`.
+- `lib/kumi/assistant/`: `provider.ts` (the `AiProvider` interface), one file per request format (`claude-provider.ts`, `openai-provider.ts` for OpenAI, Grok, DeepSeek and local models, `gemini-provider.ts`), `router.ts` (who may use what, and the backup), `settings.ts`, `usage.ts`, `catalog.ts` (models, prices and country lists, read 23 Dec 2026), `twenty.ts`, `config.ts`.
+- The panel names the provider that answered, since that is who got the email.
 - Claude streams to our server; the plugin bridge hands the panel the finished text in one piece.
 - Env: `ANTHROPIC_API_KEY` (or an `ant auth login` profile), `TWENTY_API_URL`, `TWENTY_API_KEY`, `TWENTY_APP_URL`, `TWENTY_CLOSED_STAGES`, `KUMI_ASSISTANT_AI=off`, `KUMI_ASSISTANT_TWENTY=off`, `KUMI_ASSISTANT_TWENTY_USERS`, `KUMI_ASSISTANT_DAILY_LIMIT` (200). A card without its keys says "not set up". The Twenty card is closed unless `KUMI_ASSISTANT_TWENTY_USERS` lists the mailbox (`*@domain` works); AI requests count against the daily limit when they start, and a cancelled one stops the Claude request. Kumi also adds Thai words to the attachment reminder and puts the signature above the quote by default (a user can still pick below). The AI draft offers Everyone / Sender only when others were on the message.
 - Not yet tried against the real Claude API, a real Twenty or the real Stalwart.
+
+## AI providers page (Admin > AI providers, full admins only)
+
+- `components/kumi/ai/`, `app/api/admin/kumi-ai/route.ts`. Keys, models, order (main, then backups), daily limit per provider, side-by-side compare, rules per company, location check, and "Check a mailbox".
+- Until something is saved it works as before: Claude alone, with the key from the environment. A key saved on the page is used instead of that one. `KUMI_ASSISTANT_AI=off` is stronger than the page.
+- Keys are encrypted with `SESSION_SECRET` in `kumi-ai.json` in the admin config folder, and are never sent back to the browser. If the secret changes, enter them again. Usage by day is in `kumi-ai-usage.json` in the admin state folder: numbers only.
+- A backup means that an email can go to a second provider: when the first is down, refuses the key or is at its limit. A declined email is not passed on.
+- The country rules only take providers away. A company's countries and, with the location check on, the user's country (Cloudflare's `cf-ipcountry`) must all be on the provider's list. The location can be trusted only when the app is reachable through Cloudflare alone.
+- Local model: any server that speaks OpenAI's Chat Completions (Ollama, LM Studio, vLLM).
+- Only Claude has been tried with a real key (before this page). The others were tested against stand-ins. The request format for Gemini on Google Cloud comes from a third-party source.
 
 ## Running locally
 - `dev/start.sh` (production build, real Stalwart through the local proxy, http://127.0.0.1:3080); `dev/start.sh --build` after code changes.
 - `dev/start-dev.sh` (hot reload, real Stalwart, http://127.0.0.1:3080).
 - `dev/start-mock.sh` (hot reload, Bulwark's mock mail server, one-click sign-in, http://127.0.0.1:3000).
-- `dev/start-mock.sh --assistant`: the same, with local stand-ins for Claude and Twenty (`dev/mock-assistant.mjs`), so every assistant button can be tried without keys.
+- `dev/start-mock.sh --assistant`: the same, with local stand-ins for the AI providers and Twenty (`dev/mock-assistant.mjs`), so every assistant button can be tried without keys.
 - `dev/stop.sh` stops whichever is running.
 - Secrets (admin password, session secret) live in `dev/.secrets.env` (git-ignored, mode 600). Logs go to `~/.cache/kumi-mail/` (outside the repo, because the dev server watches the repo).
 - Layout and assistant screenshots: `node dev/shots-layout.mjs [name ...]`, or `... assistant` after `start-mock.sh --assistant`.

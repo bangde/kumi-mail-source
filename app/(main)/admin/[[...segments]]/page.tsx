@@ -28,6 +28,7 @@ import { VersionPage } from '../_pages/version';
 import { LicensePage } from '../_pages/license';
 import { TelemetryPage } from '../_pages/telemetry';
 import { MonitoringPage } from '../_pages/monitoring';
+import { AiProvidersPage } from '@/components/kumi/ai/ai-providers-page';
 import { LogsPage } from '../_pages/logs';
 
 /**
@@ -54,6 +55,7 @@ export default function AdminPage() {
     case null: return <AdminContentSkeleton page={null} />;
     case 'settings': return <SettingsPage />;
     case 'branding': return <BrandingPage />;
+    case 'ai-providers': return <AiProvidersPage />;
     case 'auth': return <AuthPage />;
     case 'policy': return <PolicyPage />;
     case 'organisation': return <OrganisationPage />;

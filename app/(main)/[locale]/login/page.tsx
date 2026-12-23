@@ -5,11 +5,13 @@ import { useTranslations } from "next-intl";
 import { LoginSkeleton } from "@/components/boot-skeleton/login-skeleton";
 import { LoginFrame } from "@/components/auth/login-frame";
 import { AlertCircle, Loader2, LogIn } from "@/components/icons";
+import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { WebAppCodeEntry } from "@/components/auth/web-app-code-entry";
 import { parkSignInTarget } from "@/lib/auth/parked-sign-in";
 import { useAuthStore } from "@/stores/auth-store";
 import { clearWebAppSignIn } from "@/lib/auth/web-app-handoff-client";
+import { withBasePath } from "@/lib/browser-navigation";
 import { MobileHandoffConsent } from "@/components/auth/mobile-handoff-consent";
 import { desktopHandoffPort, desktopHandoffDeclineUrl } from "@/lib/auth/mobile-handoff";
 import { IS_DESKTOP_BUILD } from "@/lib/desktop/flag";
@@ -25,11 +27,12 @@ import { LoginSsoCard } from "./_page/login-sso-card";
 import { LoginPasswordForm } from "./_page/login-password-form";
 // Kumi Mail: two-step sign-in layout (KUMI_CHANGES.md)
 import { KumiLoginFooter, KumiLoginHeader, useKumiLoginStep } from "@/components/kumi/kumi-login";
+import { KUMI_SHELL } from "@/components/kumi/flag";
 
 function LoginPageContent() {
   const page = useLoginPage();
   const kumi = useKumiLoginStep(!!page.loginHint);
-  const { allowCustomJmapEndpoint, autoSsoTriggered, configError, configLoading, customServerMode, demoMode, desktopTarget, devMode, hydrating, isAddAccountMode, isDesktopHandoff, isLoading, mobileState, oauthOnly, orgLinkOffered, passwordFallbackMode, pendingHandoff, router, serverUrl, setHandoffError, setPendingHandoff, setWebAppPending, t, tCommonP3, tP3, webAppPending } = page;
+  const { allowCustomJmapEndpoint, appName, autoSsoTriggered, configError, configLoading, customServerMode, demoMode, desktopTarget, devMode, hasLogoSize, hydrating, isAddAccountMode, isDesktopHandoff, isLoading, loginLogoDarkUrl, loginLogoLightUrl, loginLogoStyle, loginShowHeading, loginShowSubtitle, mobileState, oauthOnly, orgLinkOffered, passwordFallbackMode, pendingHandoff, resolvedTheme, router, serverUrl, setHandoffError, setPendingHandoff, setWebAppPending, t, tCommonP3, tP3, webAppPending } = page;
   if (configLoading || hydrating) {
     return <LoginSkeleton label={t("loading")} />;
   }
@@ -64,6 +67,8 @@ function LoginPageContent() {
 
   const actions = createLoginActions(page);
   const { handleDevLogin } = actions;
+  // "Webmail" is the default name, not a brand: the heading then says what the page is for.
+  const brandedAppName = appName && appName !== "Webmail" ? appName : "";
 
   if (webAppPending) {
     const waiting = webAppPending;
@@ -116,21 +121,48 @@ function LoginPageContent() {
               if (!isDesktopHandoff) setHandoffError("server_error");
             }}
           />
-          <LoginCornerControls page={page} hideLanguage />
+          <LoginCornerControls page={page} hideLanguage={KUMI_SHELL} />
         </>
       }
-      footer={<KumiLoginFooter />}
-      className="kumi-login"
+      footer={KUMI_SHELL ? <KumiLoginFooter /> : <LoginFooter page={page} />}
+      footerNarrowOnly={KUMI_SHELL ? undefined : !loginHasFooter(page)}
+      className={KUMI_SHELL ? "kumi-login" : undefined}
     >
-      <div className="kumi-login-grid">
-        <KumiLoginHeader
-          step={kumi.step}
-          username={page.formData.username}
-          onBack={() => kumi.setStep("email")}
-          heading={isAddAccountMode ? t("add_account_title") : undefined}
-        />
+      {/* Kumi Mail: two-step card (KUMI_CHANGES.md); Bulwark's own layout with NEXT_PUBLIC_KUMI_SHELL=off. */}
+      <div className={KUMI_SHELL ? "kumi-login-grid" : "contents"}>
+        {KUMI_SHELL ? (
+          <KumiLoginHeader
+            step={kumi.step}
+            username={page.formData.username}
+            onBack={() => kumi.setStep("email")}
+            heading={isAddAccountMode ? t("add_account_title") : undefined}
+          />
+        ) : (
+          <div className="px-8 pt-10 pb-6 text-center">
+            <div className={cn("inline-flex items-center justify-center mb-5", !hasLogoSize && "w-16 h-16")}>
+              <img
+                src={withBasePath(resolvedTheme === 'dark' ? loginLogoDarkUrl : loginLogoLightUrl)}
+                alt={appName}
+                className={cn("object-contain", !hasLogoSize && "max-w-16 max-h-16")}
+                style={loginLogoStyle}
+              />
+            </div>
+            {(loginShowHeading || isAddAccountMode) && (
+              <h1 className="text-2xl font-semibold text-foreground tracking-tight">
+                {isAddAccountMode ? t("add_account_title") : brandedAppName || t("sign_in")}
+              </h1>
+            )}
+            {/* Under a heading that already says "Sign in" or "Add account" the
+                subtitle would say it twice. */}
+            {loginShowSubtitle && !isAddAccountMode && (brandedAppName || !loginShowHeading) && (
+              <p className="text-sm text-muted-foreground mt-1.5">
+                {t("subtitle")}
+              </p>
+            )}
+          </div>
+        )}
         {/* Form section */}
-        <div className="kumi-login-form">
+        <div className={KUMI_SHELL ? "kumi-login-form" : "px-8 pb-8"}>
           <LoginNotices page={page} />
 
           <DesktopHandoffBanner page={page} />
@@ -165,7 +197,7 @@ function LoginPageContent() {
           ) : oauthOnly && !passwordFallbackMode ? (
             <LoginSsoCard page={page} actions={actions} />
           ) : (
-            <LoginPasswordForm page={page} actions={actions} kumiStep={kumi.step} onKumiNext={() => kumi.setStep("password")} />
+            <LoginPasswordForm page={page} actions={actions} kumiStep={KUMI_SHELL ? kumi.step : undefined} onKumiNext={() => kumi.setStep("password")} />
           )}
 
           {/* The desktop app on its own, first sign-in: the way back to "My organisation

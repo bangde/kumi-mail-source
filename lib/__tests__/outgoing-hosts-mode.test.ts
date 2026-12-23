@@ -12,6 +12,7 @@ import {
   senderFaviconsAllowed,
   wkdAllowed,
 } from '@/lib/outgoing-hosts';
+import type { ProviderId } from '@/lib/kumi/assistant/catalog';
 import { setNoThirdPartyTraffic } from '@/lib/third-party-mode';
 
 // Turns "no third-party traffic" on the way an admin does (config.json; the
@@ -49,6 +50,18 @@ async function setMode(on: boolean) {
   const { GET } = await import('@/app/api/config/route');
   const config = await (await GET(new NextRequest('https://webmail.example/api/config'))).json();
   setNoThirdPartyTraffic(config.noThirdPartyTraffic === true);
+}
+
+/** Whether an email would go to an AI provider that is in use and has a key. */
+async function aiReached(id: ProviderId): Promise<boolean> {
+  const { defaultSettings, saveKey } = await import('@/lib/kumi/assistant/settings');
+  const { makeProvider, providersFor } = await import('@/lib/kumi/assistant/router');
+  const { isNoThirdPartyTrafficOn } = await import('@/lib/admin/third-party-mode');
+  const settings = { ...defaultSettings(), keys: (await saveKey(id, 'sk-test-0000000000000000')).keys };
+  settings.providers[id].inUse = true;
+  if (!providersFor(settings, 'ann@example.com', { country: null, noThirdParty: await isNoThirdPartyTrafficOn() }).includes(id)) return false;
+  await makeProvider(settings, id).summarise({ subject: 'x', messages: [{ from: 'a', to: 'b', date: '', text: 'x' }] }).catch(() => {});
+  return fetchedHosts().includes(new URL(`https://${OUTGOING_HOSTS.find((h) => h.id === `kumi-ai-${id}`)!.host}`).hostname);
 }
 
 /** Whether the code behind each registry entry would reach its host right now. */
@@ -108,11 +121,17 @@ const probes: Record<string, () => Promise<boolean>> = {
   'maps-cartes': async () => mapsLinksAllowed(),
   wkd: async () => wkdAllowed(),
   'dev-avatars': async () => sampleAvatarsAllowed(),
+  'kumi-ai-openai': () => aiReached('openai'),
+  'kumi-ai-gemini': () => aiReached('gemini'),
+  'kumi-ai-gemini-cloud': () => aiReached('gemini-cloud'),
+  'kumi-ai-grok': () => aiReached('grok'),
+  'kumi-ai-deepseek': () => aiReached('deepseek'),
 };
 
 beforeAll(() => {
   dir = mkdtempSync(path.join(tmpdir(), 'bulwark-3p-mode-'));
   process.env.ADMIN_CONFIG_DIR = dir;
+  process.env.SESSION_SECRET = 'test-secret-that-is-long-enough-for-sealing';
   process.env.TELEMETRY_DATA_DIR = path.join(dir, 'telemetry');
   process.env.VERSION_CHECK_DATA_DIR = path.join(dir, 'version');
   process.env.LICENSE_DATA_DIR = path.join(dir, 'license');
@@ -122,6 +141,7 @@ afterAll(() => {
   setNoThirdPartyTraffic(false);
   rmSync(dir, { recursive: true, force: true });
   delete process.env.ADMIN_CONFIG_DIR;
+  delete process.env.SESSION_SECRET;
   delete process.env.TELEMETRY_DATA_DIR;
   delete process.env.VERSION_CHECK_DATA_DIR;
   delete process.env.LICENSE_DATA_DIR;

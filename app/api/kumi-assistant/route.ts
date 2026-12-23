@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isNoThirdPartyTrafficOn } from '@/lib/admin/third-party-mode';
 import { invalidJsonBody, notAuthenticated } from '@/lib/api/responses';
 import { readJsonBody } from '@/lib/api/json-body';
-import { aiProvider, aiState, dailyLimit, twentyClient, twentyState, type CardState } from '@/lib/kumi/assistant/config';
-import { AiError, DRAFT_TONES, type AssistantThread, type DraftTone } from '@/lib/kumi/assistant/provider';
+import { aiState, dailyLimit, twentyClient, twentyState, type CardState } from '@/lib/kumi/assistant/config';
+import { PROVIDERS, type ProviderId } from '@/lib/kumi/assistant/catalog';
+import { AiError, DRAFT_TONES, type AiCallOptions, type AiProvider, type AssistantThread, type DraftTone } from '@/lib/kumi/assistant/provider';
+import { askInOrder, providersFor, requestCountry, type Settings } from '@/lib/kumi/assistant/router';
+import { readSettings } from '@/lib/kumi/assistant/settings';
 import { TwentyError } from '@/lib/kumi/assistant/twenty';
 import { logger } from '@/lib/logger';
 import { rejectCrossOriginRequest } from '@/lib/security/same-origin';
@@ -59,7 +62,13 @@ export async function POST(request: NextRequest) {
   const body = await readJsonBody(request);
   if (!body || typeof body !== 'object') return invalidJsonBody();
   const user = creds.accountName;
-  const ai: CardState = (await isNoThirdPartyTrafficOn()) ? 'off' : aiState();
+  // Settings that can't be read switch the AI off; Twenty has its own.
+  const settings = await readSettings().catch((error: unknown) => {
+    logger.error('kumi-assistant: the AI settings can\'t be read', { error: error instanceof Error ? error.message : 'unknown' });
+    return null;
+  });
+  const place = { country: requestCountry(request.headers), noThirdParty: await isNoThirdPartyTrafficOn() };
+  const ai: CardState = settings ? aiState(settings, user, place) : 'off';
   const twenty = twentyState(user);
 
   switch (body.action) {
@@ -68,7 +77,9 @@ export async function POST(request: NextRequest) {
     case 'summarise':
     case 'draft':
     case 'meeting':
-      return ai === 'ready' ? runAi(request, body, user, creds.serverUrl) : refuse(ai, 503);
+      return settings && ai === 'ready'
+        ? runAi(request, body, user, creds.serverUrl, settings, providersFor(settings, user, place))
+        : refuse(ai, 503);
     case 'twenty-lookup':
     case 'twenty-add':
       return twenty === 'ready' ? runTwenty(body) : refuse(twenty, 503);
@@ -77,7 +88,9 @@ export async function POST(request: NextRequest) {
   }
 }
 
-async function runAi(request: NextRequest, body: Record<string, unknown>, user: string, serverUrl: string) {
+async function runAi(
+  request: NextRequest, body: Record<string, unknown>, user: string, serverUrl: string, settings: Settings, providers: ProviderId[],
+) {
   const thread = readThread(body.thread);
   if (thread === 'bad_request') return refuse(thread, 400);
   if (thread === 'too_long') return refuse(thread, 413);
@@ -90,23 +103,30 @@ async function runAi(request: NextRequest, body: Record<string, unknown>, user: 
   const reserved = await counters.reserve([{ key, max: limit, windowMs: DAY_MS }]);
   if (!reserved.ok) return refuse('daily_limit', 429, { limit });
 
-  const options = { signal: AbortSignal.any([request.signal, AbortSignal.timeout(AI_TIMEOUT_MS)]) };
+  const ask = async <T>(work: (provider: AiProvider, options: AiCallOptions) => Promise<T>) => {
+    const { value, provider } = await askInOrder(settings, providers, work, request.signal, AI_TIMEOUT_MS);
+    // The panel says who answered, since that is who got the email.
+    return { value, by: PROVIDERS[provider].name };
+  };
   try {
-    const provider = aiProvider();
-    if (body.action === 'summarise') return reply({ text: await provider.summarise(thread, options) });
+    if (body.action === 'summarise') {
+      const { value, by } = await ask((provider, options) => provider.summarise(thread, options));
+      return reply({ text: value, by });
+    }
     if (body.action === 'draft') {
       const instructions = text(body.instructions, 2000) || undefined;
       const replyAs = text(body.replyAs, 300) || user;
-      return reply({ text: await provider.draft({ thread, tone, replyAs, instructions }, options) });
+      const { value, by } = await ask((provider, options) => provider.draft({ thread, tone, replyAs, instructions }, options));
+      return reply({ text: value, by });
     }
-    return reply({ meeting: await provider.detectMeeting({ thread, timeZone: text(body.timeZone, 64) || 'UTC' }, options) });
+    const timeZone = text(body.timeZone, 64) || 'UTC';
+    const { value, by } = await ask((provider, options) => provider.detectMeeting({ thread, timeZone }, options));
+    return reply({ meeting: value, by });
   } catch (error) {
     // Counted when it started, whatever happened next: a failed, cut-off or
     // cancelled request may still have cost money. A cancel (the user left, the
-    // timeout) aborts the Claude request through the signal above.
+    // timeout) aborts the provider's request through the signal above.
     const code = error instanceof AiError ? error.code : 'failed';
-    const status = (error as { cause?: { status?: unknown } } | null)?.cause?.status;
-    logger.warn('kumi-assistant: AI request failed', { action: String(body.action), code, ...(typeof status === 'number' ? { status } : {}) });
     return refuse(code, 502);
   }
 }

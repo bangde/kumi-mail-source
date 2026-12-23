@@ -25,6 +25,11 @@ export const BUILT_IN_HOSTNAMES: readonly string[] = [
   'randomuser.me',
   'img.freepik.com',
   'redirector.gvt1.com',
+  'api.openai.com',
+  'generativelanguage.googleapis.com',
+  'aiplatform.googleapis.com',
+  'api.x.ai',
+  'api.deepseek.com',
 ];
 
 function hostnameOf(url: string): string | null {

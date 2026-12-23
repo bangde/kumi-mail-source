@@ -12,6 +12,15 @@ vi.mock('next/server', () => ({
   },
 }));
 
+// The heap limit is the machine's (a bigger --max-old-space-size turns 4 GB used
+// into a small share); pin it so the thresholds are tested, not the machine.
+const heapStats = vi.hoisted(() => ({ limit: 4_500_000_000 }));
+vi.mock('node:v8', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:v8')>();
+  const getHeapStatistics = () => ({ ...actual.getHeapStatistics(), heap_size_limit: heapStats.limit });
+  return { ...actual, default: { ...actual, getHeapStatistics }, getHeapStatistics };
+});
+
 vi.mock('@/lib/logger', () => ({
   logger: {
     error: loggerError,

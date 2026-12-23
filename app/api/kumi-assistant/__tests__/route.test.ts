@@ -1,19 +1,29 @@
+// @vitest-environment node
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { NextRequest } from 'next/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiError } from '@/lib/kumi/assistant/provider';
 
 const creds = vi.hoisted(() => ({ value: null as null | { accountName: string; serverUrl: string; trusted: boolean } }));
 const provider = vi.hoisted(() => ({ name: 'fake', summarise: vi.fn(), draft: vi.fn(), detectMeeting: vi.fn() }));
+const second = vi.hoisted(() => ({ name: 'second', summarise: vi.fn(), draft: vi.fn(), detectMeeting: vi.fn() }));
 const twenty = vi.hoisted(() => ({ lookup: vi.fn(), add: vi.fn() }));
 const thirdPartyOff = vi.hoisted(() => ({ value: false }));
 vi.mock('@/lib/stalwart/credentials', () => ({ getStalwartCredentials: async () => creds.value }));
 vi.mock('@/lib/admin/third-party-mode', () => ({ isNoThirdPartyTrafficOn: async () => thirdPartyOff.value }));
 vi.mock('@/lib/kumi/assistant/config', async (original) => ({
   ...(await original<typeof import('@/lib/kumi/assistant/config')>()),
-  aiProvider: () => provider,
   twentyClient: () => twenty,
 }));
+vi.mock('@/lib/kumi/assistant/claude-provider', () => ({ ClaudeProvider: function ClaudeProvider() { return provider; } }));
+vi.mock('@/lib/kumi/assistant/openai-provider', () => ({ OpenAiProvider: function OpenAiProvider() { return second; }, listOpenAiModels: vi.fn() }));
 const { POST } = await import('../route');
+const { defaultSettings, saveKey, saveSettings } = await import('@/lib/kumi/assistant/settings');
+
+const dir = mkdtempSync(path.join(tmpdir(), 'kumi-assistant-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const thread = { subject: 'Hi', messages: [{ from: 'a@b.co', to: 'c@d.co', date: '2026-12-01', text: 'Hello' }] };
 let user = 0;
@@ -25,6 +35,10 @@ async function post(body: unknown, headers: Record<string, string> = {}) {
 beforeEach(() => {
   creds.value = { accountName: `u${++user}@kumi.test`, serverUrl: 'https://mail.test', trusted: true };
   thirdPartyOff.value = false;
+  rmSync(path.join(dir, 'kumi-ai.json'), { force: true });
+  vi.stubEnv('ADMIN_CONFIG_DIR', dir);
+  vi.stubEnv('ADMIN_STATE_DIR', path.join(dir, 'state'));
+  vi.stubEnv('SESSION_SECRET', 'test-secret-that-is-long-enough-for-sealing');
   vi.stubEnv('ANTHROPIC_API_KEY', 'test');
   vi.stubEnv('TWENTY_API_URL', 'https://crm.test');
   vi.stubEnv('TWENTY_API_KEY', 'test');
@@ -33,6 +47,7 @@ beforeEach(() => {
   vi.stubEnv('KUMI_ASSISTANT_TWENTY_USERS', '*@kumi.test');
   vi.stubEnv('KUMI_ASSISTANT_DAILY_LIMIT', '');
   provider.summarise.mockReset().mockResolvedValue('Short');
+  second.summarise.mockReset().mockResolvedValue('From the backup');
   provider.draft.mockReset().mockResolvedValue('Dear');
   provider.detectMeeting.mockReset().mockResolvedValue(null);
   twenty.lookup.mockReset().mockResolvedValue({ person: null });
@@ -89,10 +104,10 @@ describe('status', () => {
 
 describe('AI', () => {
   it('answers each action', async () => {
-    expect((await post({ action: 'summarise', thread })).data).toEqual({ text: 'Short' });
-    expect((await post({ action: 'draft', thread, tone: 'short', instructions: 'no' })).data).toEqual({ text: 'Dear' });
+    expect((await post({ action: 'summarise', thread })).data).toEqual({ text: 'Short', by: 'Claude' });
+    expect((await post({ action: 'draft', thread, tone: 'short', instructions: 'no' })).data).toEqual({ text: 'Dear', by: 'Claude' });
     expect(provider.draft.mock.calls[0][0]).toMatchObject({ tone: 'short', instructions: 'no', replyAs: creds.value!.accountName });
-    expect((await post({ action: 'meeting', thread, timeZone: 'Asia/Bangkok' })).data).toEqual({ meeting: null });
+    expect((await post({ action: 'meeting', thread, timeZone: 'Asia/Bangkok' })).data).toEqual({ meeting: null, by: 'Claude' });
   });
   it('refuses a bad request before it counts or reaches the AI', async () => {
     expect((await post({ action: 'summarise' })).status).toBe(400);
@@ -122,6 +137,38 @@ describe('AI', () => {
     cancel.abort();
     expect((await pending).status).toBe(502);
     expect(seen!.aborted).toBe(true);
+  });
+});
+
+describe('the AI providers page decides', () => {
+  const withBackup = async () => {
+    const settings = defaultSettings();
+    settings.providers.openai.inUse = true;
+    await saveSettings(settings);
+    await saveKey('openai', 'sk-test-0000000000000000');
+    return settings;
+  };
+  it('asks the backup when the main provider is down, and says who answered', async () => {
+    await withBackup();
+    provider.summarise.mockRejectedValueOnce(new AiError('busy', 'x'));
+    expect((await post({ action: 'summarise', thread })).data).toEqual({ text: 'From the backup', by: 'OpenAI' });
+  });
+  it('does not take a declined email to the next provider', async () => {
+    await withBackup();
+    provider.summarise.mockRejectedValueOnce(new AiError('declined', 'x'));
+    expect(await post({ action: 'summarise', thread })).toEqual({ status: 502, data: { error: 'declined' } });
+    expect(second.summarise).not.toHaveBeenCalled();
+  });
+  it('keeps the AI from a user whose company may use none of them', async () => {
+    const settings = await withBackup();
+    await saveSettings({ ...settings, companies: [{ name: 'HK', mailboxes: ['*@kumi.test'], countries: ['HK'], allowed: ['claude', 'openai'] }] });
+    expect((await post({ action: 'status' })).data.ai).toBe('off');
+    expect((await post({ action: 'summarise', thread })).status).toBe(503);
+    expect(provider.summarise).not.toHaveBeenCalled();
+  });
+  it('is off, with Twenty still there, while the settings are damaged', async () => {
+    writeFileSync(path.join(dir, 'kumi-ai.json'), '{ broken');
+    expect((await post({ action: 'status' })).data).toEqual({ ai: 'off', twenty: 'ready' });
   });
 });
 

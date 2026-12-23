@@ -1,3 +1,4 @@
+import { KUMI_SHELL } from "@/components/kumi/flag";
 // Browser-tab titles read "<context> - <account> - <app>", the order Gmail and
 // Outlook Web use. Browsers cut a long title from the end, so the part that
 // changes (folder, unread count, subject) goes first and the app name last.
@@ -8,9 +9,9 @@ export function formatTabTitle(
   account: string | null | undefined,
   appName: string,
 ): string {
-  // Kumi Mail: "Inbox (4) · Kumi Mail" (KUMI_CHANGES.md). Upstream: [context, account, appName].join(' - ').
-  void account;
-  return [context, appName].filter(Boolean).join(' · ');
+  // Kumi Mail: "Inbox (4) · Kumi Mail" (KUMI_CHANGES.md); upstream's form with NEXT_PUBLIC_KUMI_SHELL=off.
+  if (KUMI_SHELL) return [context, appName].filter(Boolean).join(' · ');
+  return [context, account, appName].filter(Boolean).join(' - ');
 }
 
 /** What the mail view is showing, already localized. */
