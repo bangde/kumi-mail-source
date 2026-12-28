@@ -2,6 +2,8 @@ import { act, render, screen, within } from '@testing-library/react';
 import { fireEvent } from '@testing-library/dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ContactsSidebar } from '../contacts-sidebar';
+import { draggedData, foreignDrag } from '@/lib/__tests__/helpers/drag-transfer';
+import { useContactStore } from '@/stores/contact-store';
 import type { AddressBook, ContactCard } from '@/lib/jmap/types';
 
 // next-intl + next/navigation are mocked globally in vitest.setup (t returns the key).
@@ -118,7 +120,17 @@ describe('ContactsSidebar - set default address book', () => {
     expect(screen.queryByText('address_books.set_default')).not.toBeInTheDocument();
   });
 
-  it('hides it for a book shared from another account', () => {
+  it('offers a writable shared book', () => {
+    const writable = { ...books[2], myRights: { mayWrite: true } } as AddressBook;
+    const choose = vi.fn();
+    render(<ContactsSidebar groups={[]} individuals={[]} addressBooks={[writable]} activeCategory="all"
+      onSelectCategory={vi.fn()} onCreateGroup={vi.fn()} onCreateContact={vi.fn()} onSetDefaultAddressBook={choose} />);
+    fireEvent.contextMenu(screen.getByText('Team'));
+    fireEvent.click(screen.getByText('address_books.set_default'));
+    expect(choose).toHaveBeenCalledWith(writable);
+  });
+
+  it('hides it without write permission on a shared book', () => {
     renderBooksSidebar();
     fireEvent.contextMenu(screen.getByText('Team'));
 
@@ -254,7 +266,7 @@ describe('ContactsSidebar — blank categories', () => {
     const noCategory = screen.getByText('no_category').closest('button')!;
     expect(noCategory).toHaveTextContent('1');
     // The section holds its header, "No category" and one row per category.
-    const section = noCategory.parentElement!;
+    const section = noCategory.closest('[data-nav-row]')!.parentElement!;
     expect(section.children).toHaveLength(3);
     expect(within(section).getByText('Friends')).toBeInTheDocument();
   });
@@ -278,5 +290,117 @@ describe('ContactsSidebar — categories section', () => {
     );
     expect(screen.queryByText('detail.categories')).not.toBeInTheDocument();
     expect(screen.queryByText('no_category')).not.toBeInTheDocument();
+  });
+});
+
+// The headings that fold a part of the Contacts sidebar (Address books, Groups,
+// Categories, a shared account's books) are buttons. Each says whether its
+// part is open (aria-expanded), as the same headings do in Mail, Calendar and
+// Files, so a screen reader hears the state and a theme can read it.
+
+// Categories shows only once a contact has one.
+const tagged = {
+  id: 'c1',
+  kind: 'individual',
+  name: { full: 'Alice' },
+  keywords: { Friends: true },
+} as unknown as ContactCard;
+
+const sectionBooks: AddressBook[] = [
+  { id: 'ab-1', name: 'Personal', isDefault: true },
+  { id: 'ab-2', name: 'Work' },
+  { id: 'ab-3', name: 'Shared book', isShared: true, accountId: 'account-2', accountName: 'Team account' },
+];
+
+function renderSectionSidebar() {
+  render(
+    <ContactsSidebar
+      groups={[group]}
+      individuals={[tagged]}
+      addressBooks={sectionBooks}
+      activeCategory="all"
+      onSelectCategory={vi.fn()}
+      onCreateGroup={vi.fn()}
+      onCreateContact={vi.fn()}
+    />,
+  );
+}
+
+const heading = (text: string) => screen.getByText(text).closest('button')!;
+
+describe('ContactsSidebar: section headings say whether they are open', () => {
+  // What is folded is remembered in this browser.
+  beforeEach(() => localStorage.clear());
+
+  it.each([
+    ['address_books.title', 'Work'],
+    ['tabs.groups', 'Team'],
+    ['address_books.shared_prefix', 'Shared book'],
+  ])('%s is expanded, and collapsed after a click, then expanded again', (label, row) => {
+    renderSectionSidebar();
+    const toggle = heading(label);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(row)).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(heading(label)).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(row)).not.toBeInTheDocument();
+
+    fireEvent.click(heading(label));
+    expect(heading(label)).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(row)).toBeInTheDocument();
+  });
+
+  it('Categories says so too', () => {
+    renderSectionSidebar();
+    const toggle = heading('detail.categories');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Friends')).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(heading('detail.categories')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Friends')).not.toBeInTheDocument();
+  });
+});
+
+describe('ContactsSidebar — the menu of All, the headings and the empty space', () => {
+  it('makes what the + makes, instead of the browser\'s menu', () => {
+    const onCreateContact = vi.fn();
+    render(
+      <ContactsSidebar
+        groups={[group]} individuals={[]} addressBooks={[]} activeCategory="all" onSelectCategory={vi.fn()} onCreateGroup={vi.fn()}
+        onCreateContact={onCreateContact} onCreateAddressBook={vi.fn()} onImport={vi.fn()} directoryCount={2}
+      />,
+    );
+    const labels = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
+    const all = ['create_new', 'groups.create', 'new_address_book_menu', 'import_menu', 'address_books.manage'];
+    for (const place of [screen.getByText('tabs.all'), screen.getByText('directory.title'), screen.getByText('tabs.groups')]) {
+      expect(fireEvent.contextMenu(place, { clientX: 5, clientY: 5 })).toBe(false);
+      expect(labels()).toEqual(all);
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    }
+    fireEvent.contextMenu(screen.getByText('tabs.all'), { clientX: 5, clientY: 5 });
+    fireEvent.click(screen.getByText('create_new'));
+    expect(onCreateContact).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ContactsSidebar — contacts dropped on an address book', () => {
+  const book = { id: 'second', name: 'Second', myRights: { mayWrite: true } } as unknown as AddressBook;
+
+  it.each([
+    ['takes one of its own account', (data: Record<string, string>) => draggedData(data, ''), [['b'], book]],
+    ['takes none of another account, whose contact has the same id', (data: Record<string, string>) => draggedData(data, 'alice@mail.example.org'), null],
+    ['takes none from another page', foreignDrag, null],
+  ])('%s', (_what, dragged, moved) => {
+    useContactStore.setState({ contacts: [{ id: 'b', name: { full: 'Bob customer' } } as unknown as ContactCard] });
+    const onDropContacts = vi.fn();
+    render(
+      <ContactsSidebar
+        groups={[]} individuals={[]} addressBooks={[book]} activeCategory="all" onDropContacts={onDropContacts}
+        onSelectCategory={vi.fn()} onCreateGroup={vi.fn()} onCreateContact={vi.fn()} onEditGroup={vi.fn()} onDeleteGroup={vi.fn()} onComposeGroup={vi.fn()}
+      />,
+    );
+    fireEvent.drop(screen.getByText('Second'), { dataTransfer: dragged({ 'application/x-contact-ids': '["b"]' }) });
+    expect(onDropContacts.mock.calls).toEqual(moved ? [moved] : []);
   });
 });

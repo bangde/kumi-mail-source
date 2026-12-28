@@ -2,6 +2,7 @@ import type { IJMAPClient } from '@/lib/jmap/client-interface';
 import type { Calendar, CalendarEvent } from '@/lib/jmap/types';
 import { debug } from '@/lib/debug';
 import { feedChanged, feedFields } from '@/lib/calendar-feed-diff';
+import { reconcileIcsUtcTimes } from '@/lib/ics-utc-times';
 import { generateUUID } from '@/lib/uuid';
 import { apiFetch } from '@/lib/browser-navigation';
 import { explainServerAuthError } from '@/lib/server-auth-status';
@@ -10,11 +11,11 @@ import { calendarHooks } from '@/lib/plugin-hooks';
 import { parseSyncedSubscriptions, parseSubscriptionTombstones, mergeSyncedSubscriptions } from '@/lib/calendar-subscription-sync';
 import { noteRefreshed, oneTabChecks, refreshedInAnyTab } from '@/lib/ical-subscription-refresh';
 import type { CalendarStoreSet, ICalSubscription, CalendarStore } from '@/stores/calendar/types';
-import { stripLocalAccountPrefix } from '@/lib/cross-account-ids';
-import { subscriptionOwner } from '@/stores/calendar/calendar-kinds';
+import { isCalendarOfSubscription, subscriptionOwner } from '@/stores/calendar/calendar-kinds';
 import { planEventRemoval } from '@/stores/calendar/event-removal';
 import { withNextSortOrder } from '@/stores/calendar/slices/calendars';
 import { importEventsUnhooked, reloadImportedEvents } from '@/stores/calendar/event-import';
+import { publishFeedMirrorIds } from '@/lib/calendar-feed-mirrors';
 
 // In-flight refresh dedup. Concurrent callers (auto-interval +
 // manual refresh, two account-switch reloads, etc.) share the same
@@ -49,6 +50,14 @@ async function claimSubscription(client: IJMAPClient, sub: ICalSubscription, set
   return true;
 }
 
+/** The calendars of the subscriptions `client`'s login owns, or may own (see claimSubscription). */
+function ownedCalendarIds(client: IJMAPClient, subscriptions: ICalSubscription[]): string[] {
+  const owner = subscriptionOwner(client);
+  return subscriptions
+    .filter((s) => (s.owner ? s.owner === owner : (!s.accountId || s.accountId === client.getAccountId())))
+    .map((s) => s.calendarId);
+}
+
 async function readSubscription(client: IJMAPClient, sub: ICalSubscription) {
   const response = await apiFetch('/api/fetch-ical', {
     method: 'POST',
@@ -61,17 +70,18 @@ async function readSubscription(client: IJMAPClient, sub: ICalSubscription) {
     throw new Error(explainServerAuthError(response.status, data.error, 'Failed to fetch calendar'));
   }
 
-  const blob = await response.blob();
-  const file = new File([blob], 'subscription.ics', { type: 'text/calendar' });
+  const text = await response.text();
+  const file = new File([text], 'subscription.ics', { type: 'text/calendar' });
   const uploaded = await client.uploadBlob(file);
   const accountId = client.getCalendarsAccountId();
-  return client.parseCalendarEvents(accountId, uploaded.blobId);
+  return reconcileIcsUtcTimes(await client.parseCalendarEvents(accountId, uploaded.blobId), text);
 }
 
 async function removeStaleEvents(client: IJMAPClient, sub: ICalSubscription, staleEvents: CalendarEvent[]) {
   const { idsToDelete, eventsToUnlink } = planEventRemoval(staleEvents, sub.calendarId);
   if (idsToDelete.length > 0) {
-    await client.batchDeleteCalendarEvents(idsToDelete);
+    const { failure } = await client.batchDeleteCalendarEvents(idsToDelete);
+    if (failure) throw failure;
   }
   for (const { id, calendarIds } of eventsToUnlink) {
     try {
@@ -155,6 +165,20 @@ async function syncSubscription(
   noteRefreshed(subscriptionId, refreshedAt.getTime(), get().icalSubscriptions.map((s) => s.id));
 }
 
+/** The ids under which the calendar of `sub`, a subscription of `client`'s login, is listed. */
+function listedCalendarIds(state: CalendarStore, client: IJMAPClient, sub: ICalSubscription): Set<string> {
+  const owner = subscriptionOwner(client);
+  const otherLogins = new Set(
+    (state.accountClients ?? []).filter((a) => subscriptionOwner(a.client) !== owner).map((a) => a.localAccountId),
+  );
+  return new Set([
+    sub.calendarId,
+    ...state.calendars
+      .filter((c) => isCalendarOfSubscription(sub, c) && !(c.localAccountId && otherLogins.has(c.localAccountId)))
+      .map((c) => c.id),
+  ]);
+}
+
 export function createSubscriptionsSlice(
   set: CalendarStoreSet,
   get: () => CalendarStore,
@@ -175,10 +199,7 @@ export function createSubscriptionsSlice(
       // Stalwart's "b"/"c") don't cause false positives.
       const cal = get().calendars.find((c) => c.id === calendarId);
       if (!cal) return false;
-      const rawId = cal.originalId ?? stripLocalAccountPrefix(cal.id, cal.localAccountId);
-      return subs.some(
-        (s) => s.calendarId === rawId && (!s.accountId || !cal.accountId || s.accountId === cal.accountId),
-      );
+      return subs.some((s) => isCalendarOfSubscription(s, cal));
     },
 
     addICalSubscription: async (client, url, name, color, refreshInterval = 60) => {
@@ -229,6 +250,7 @@ export function createSubscriptionsSlice(
         }
 
         void calendarHooks.onICalSubscriptionChange.emit({ subscriptionId: subscription.id, change: 'added' });
+        void publishFeedMirrorIds(client, client.getAccountId(), ownedCalendarIds(client, get().icalSubscriptions));
         return subscription;
       } catch (error) {
         debug.error('Failed to add iCal subscription:', error);
@@ -278,10 +300,11 @@ export function createSubscriptionsSlice(
         ...normalizedUpdates,
         updatedAt: new Date().toISOString(),
       };
+      const listedIds = listedCalendarIds(get(), client, sub);
       set((state) => ({
         icalSubscriptions: state.icalSubscriptions.map(s => s.id === subscriptionId ? updated : s),
         calendars: sortCalendars(state.calendars.map(c => {
-          if (c.id !== sub.calendarId) return c;
+          if (!listedIds.has(c.id)) return c;
           return {
             ...c,
             ...(normalizedUpdates.name ? { name: normalizedUpdates.name } : {}),
@@ -313,14 +336,16 @@ export function createSubscriptionsSlice(
       }
 
       const now = new Date().toISOString();
+      const listedIds = listedCalendarIds(get(), client, sub);
       set((state) => ({
         icalSubscriptions: state.icalSubscriptions.filter(s => s.id !== subscriptionId),
         deletedSubscriptionIds: { ...state.deletedSubscriptionIds, [subscriptionId]: now },
-        calendars: state.calendars.filter(c => c.id !== sub.calendarId),
-        selectedCalendarIds: state.selectedCalendarIds.filter(id => id !== sub.calendarId),
-        events: state.events.filter(e => !e.calendarIds?.[sub.calendarId]),
+        calendars: state.calendars.filter(c => !listedIds.has(c.id)),
+        selectedCalendarIds: state.selectedCalendarIds.filter(id => !listedIds.has(id)),
+        events: state.events.filter(e => !Object.keys(e.calendarIds ?? {}).some(id => listedIds.has(id))),
       }));
       void calendarHooks.onICalSubscriptionChange.emit({ subscriptionId, change: 'removed' });
+      void publishFeedMirrorIds(client, client.getAccountId(), ownedCalendarIds(client, get().icalSubscriptions), [sub.calendarId]);
     },
 
     applySyncedState: (subscriptions, deletedSubscriptionIds, opts) => {
@@ -396,6 +421,10 @@ export function createSubscriptionsSlice(
         const currentAccountId = client.getAccountId();
         const owner = subscriptionOwner(client);
         const now = Date.now();
+        const ownedIds = ownedCalendarIds(client, icalSubscriptions);
+        if (ownedIds.length > 0) {
+          void publishFeedMirrorIds(client, currentAccountId, ownedIds);
+        }
 
         for (const sub of icalSubscriptions) {
           // Only refresh subs of this login. Older ones without an owner

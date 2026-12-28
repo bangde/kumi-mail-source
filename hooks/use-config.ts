@@ -8,7 +8,7 @@ import { IS_LITE, IS_LITE_STALWART, LITE_CONFIG_PATH, withLiteBuildId } from '@/
 import { applyLiteConfig, liteStalwartDefaults } from '@/lib/lite-config';
 import { isConfigData } from '@/lib/config-validation';
 import { setNoThirdPartyTraffic } from '@/lib/third-party-mode';
-import { setTrustedAuthservIds } from '@/lib/trusted-authserv';
+import { setStalwartSpamHeaders, setTrustedAuthservIds } from '@/lib/trusted-authserv';
 import { setPluginFrameLabel } from '@/lib/plugin-sandbox/frame-origin';
 import { configureErrorReporting, type ClientSettings } from '@/lib/error-reporting/client';
 
@@ -62,6 +62,8 @@ export interface ConfigData {
   accessibilityStatementUrl: string;
   accessibilityFeedbackUrl: string;
   helpUrl: string;
+  /** Kumi: the Program Policies page; '' hides the link. */
+  programPoliciesUrl: string;
   easyReadUrl: string;
   signLanguageUrl: string;
   /** The mail server's own account page (2FA, app passwords) and its link text (#1570); '' hides it. */
@@ -71,6 +73,8 @@ export interface ConfigData {
   noThirdPartyTraffic: boolean;
   /** Mail servers whose Authentication-Results count besides the receiving Stalwart's (lib/trusted-authserv.ts). Absent from servers before it existed. */
   trustedAuthservIds?: string[];
+  /** Show the spam score from the headers Stalwart writes below its Received line (lib/trusted-authserv.ts). Absent from servers before it existed. */
+  stalwartSpamHeaders?: boolean;
   /** Lite only: whether sign-out revokes the refresh token (#1388). The server build decides in its token route. */
   oauthRevokeOnSignOut?: boolean;
   /** Server build only; Lite reads it from policy.json (stores/policy-store.ts). */
@@ -168,6 +172,7 @@ export async function fetchConfig(): Promise<ConfigData> {
       configCache = data;
       setNoThirdPartyTraffic(data.noThirdPartyTraffic === true);
       setTrustedAuthservIds(data.trustedAuthservIds);
+      setStalwartSpamHeaders(data.stalwartSpamHeaders);
       setPluginFrameLabel(IS_LITE ? '' : data.pluginFrameSubdomain ?? '');
       // Lite configures error reporting from policy.json instead.
       if (!IS_LITE) configureErrorReporting(data.errorReporting ?? null);
@@ -240,6 +245,7 @@ function configState(data: ConfigData): AppConfig {
       accessibilityStatementUrl: data.accessibilityStatementUrl,
       accessibilityFeedbackUrl: data.accessibilityFeedbackUrl,
       helpUrl: data.helpUrl,
+      programPoliciesUrl: data.programPoliciesUrl ?? '',
       easyReadUrl: data.easyReadUrl,
       signLanguageUrl: data.signLanguageUrl,
       accountManagementUrl: data.accountManagementUrl,
@@ -312,6 +318,7 @@ export function useConfig(): AppConfig {
     accessibilityStatementUrl: configCache?.accessibilityStatementUrl || '',
     accessibilityFeedbackUrl: configCache?.accessibilityFeedbackUrl || '',
     helpUrl: configCache?.helpUrl || '',
+    programPoliciesUrl: configCache?.programPoliciesUrl || '',
     easyReadUrl: configCache?.easyReadUrl || '',
     signLanguageUrl: configCache?.signLanguageUrl || '',
     accountManagementUrl: configCache?.accountManagementUrl || '',

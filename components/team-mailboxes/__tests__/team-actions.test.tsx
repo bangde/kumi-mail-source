@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook, render, screen } from '@testing-library/react';
+import { act, fireEvent, renderHook, render, screen } from '@testing-library/react';
+import type { Email } from '@/lib/jmap/types';
 import type { TeamRef } from '@/lib/team-mailboxes/team';
+import { resetTeamNames, useTeamNamesStore } from '@/lib/team-mailboxes/names';
 
 // Assign to me, Assign to…, Unassign, Mark done, Reopen: each only where it
 // applies and where the folder lets the user change messages; a toast with
@@ -29,7 +31,8 @@ vi.mock('@/stores/toast-store', async (importOriginal) => ({
   toast: { ...toasts, info: vi.fn(), dismiss: vi.fn(), update: vi.fn() },
 }));
 
-const { useTeamActions, TeamAssignDialogHost, TeamAssigneeLine, resetAssignRequest } = await import('../team-actions');
+const { useTeamActions, TeamAssignDialogHost, TeamAssigneeLine } = await import('../team-actions');
+const { EmailHoverActions } = await import('@/components/email/email-hover-actions');
 const { useEmailStore } = await import('@/stores/email-store');
 
 const email = (keywords: Record<string, boolean> = {}) => ({
@@ -40,7 +43,7 @@ const keys = (entries: Array<{ kind: string; key?: string }>) => entries.map((e)
 afterEach(() => {
   inTeam = true;
   teamClient = client;
-  resetAssignRequest();
+  resetTeamNames();
   Object.values(store).forEach((f) => f.mockReset());
   toasts.success.mockClear();
   toasts.error.mockClear();
@@ -116,14 +119,6 @@ describe('team actions', () => {
     expect(toasts.error).toHaveBeenCalledWith('change_failed');
   });
 
-  it('opens Assign to… and assigns the person picked', async () => {
-    store.assign.mockResolvedValue(result('assigned', { assignee: { id: 'cj', name: 'Josh', me: false } }));
-    render(<TeamAssignDialogHost />);
-    const entries = renderHook(() => useTeamActions(email())).result.current;
-    act(() => { (entries.find((e) => (e as { key?: string }).key === 'extra:team_assign_to') as { run: () => void }).run(); });
-    expect(screen.getByRole('dialog', { name: 'dialog_title' })).toBeTruthy();
-  });
-
   it('shows who has the message under the subject, the user first, and takes one off with their x', async () => {
     store.unassignPerson.mockResolvedValue(result('unassigned', { removed: { id: 'cj', name: '', me: false } }));
     render(<TeamAssigneeLine email={email({ '$assigned:cj': true, '$assigned:me': true })} />);
@@ -135,10 +130,30 @@ describe('team actions', () => {
     expect(store.unassignPerson).toHaveBeenCalledWith(ref.key, expect.objectContaining({ id: 'e1' }), 'cj');
   });
 
-  it('opens Assign to… from the line, and switches Done on and off', async () => {
+  it('opens the anchored Assign popover from the line, toggles immediately, and switches Done on and off', async () => {
+    useTeamNamesStore.setState({
+      lists: {
+        [ref.key]: {
+          me: { name: 'Alice Archer', email: 'tm-alice@example.org' },
+          cj: { name: 'Josh Jones', email: 'josh@example.org' },
+        },
+      },
+      directory: {},
+    });
     store.markDone.mockResolvedValue(result('done'));
     store.reopen.mockResolvedValue(result('reopened'));
-    render(<TeamAssignDialogHost />);
+    store.assign.mockResolvedValueOnce(result('assigned', {
+      keywords: { '$assigned:cj': true },
+      assignee: { id: 'cj', name: 'Josh Jones', me: false },
+    })).mockResolvedValueOnce(result('assigned', {
+      keywords: { '$assigned:cj': true, '$assigned:me': true },
+      assignee: { id: 'me', name: 'Alice Archer', me: true },
+    }));
+    store.unassignPerson.mockResolvedValue(result('unassigned', {
+      keywords: { '$assigned:me': true },
+      removed: { id: 'cj', name: 'Josh Jones', me: false },
+    }));
+
     const { rerender } = render(<TeamAssigneeLine email={email()} />);
     const done = screen.getByTestId('team-line-done');
     expect(done).toHaveAttribute('aria-pressed', 'false');
@@ -148,8 +163,37 @@ describe('team actions', () => {
     expect(screen.getByTestId('team-line-done')).toHaveAttribute('aria-pressed', 'true');
     await act(async () => { screen.getByTestId('team-line-done').click(); });
     expect(store.reopen).toHaveBeenCalled();
+
     act(() => { screen.getByTestId('team-line-assign').click(); });
+    expect(screen.getByTestId('team-assign-popover')).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'dialog_title' })).toBeTruthy();
+
+    // Rapid sequential toggles serialize so the second sees the first's updated keywords.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('option', { name: /Josh Jones/ }));
+      fireEvent.click(screen.getByRole('option', { name: /tm-alice@example\.org/ }));
+    });
+    expect(store.assign).toHaveBeenNthCalledWith(
+      1,
+      ref.key,
+      expect.objectContaining({ id: 'e1' }),
+      'cj',
+      { name: 'Josh Jones', email: 'josh@example.org' },
+    );
+    expect(store.assign).toHaveBeenNthCalledWith(
+      2,
+      ref.key,
+      expect.objectContaining({ id: 'e1', keywords: { '$assigned:cj': true } }),
+      'me',
+      { name: 'tm-alice@example.org', email: 'tm-alice@example.org' },
+    );
+
+    // Clicking an assigned person unassigns them immediately.
+    rerender(<TeamAssigneeLine email={email({ '$assigned:cj': true, '$assigned:me': true })} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('option', { name: /Josh Jones/ }));
+    });
+    expect(store.unassignPerson).toHaveBeenCalledWith(ref.key, expect.objectContaining({ id: 'e1' }), 'cj');
   });
 
   it('shows the names and the Done mark without buttons where the user may only read', () => {
@@ -165,5 +209,47 @@ describe('team actions', () => {
     inTeam = false;
     const { container } = render(<TeamAssigneeLine email={email({ '$assigned:cj': true })} />);
     expect(container.innerHTML).toBe('');
+  });
+
+  it('opens the anchored Assign popover from the row hover button without bubbling clicks to the row', async () => {
+    useTeamNamesStore.setState({
+      lists: {
+        [ref.key]: {
+          cj: { name: 'Josh Jones', email: 'josh@example.org' },
+        },
+      },
+      directory: {},
+    });
+    store.assign.mockResolvedValue(result('assigned', {
+      keywords: { '$assigned:cj': true },
+      assignee: { id: 'cj', name: 'Josh Jones', me: false },
+    }));
+    const onRowClick = vi.fn();
+    render(
+      <div onClick={onRowClick}>
+        <EmailHoverActions email={email() as unknown as Email} />
+      </div>,
+    );
+    const assignBtn = screen.getByTestId('hover-team-assign-to');
+    const strip = assignBtn.closest('[data-hover-strip]') as HTMLElement;
+    expect(strip.className.split(/\s+/)).toContain('hidden');
+
+    fireEvent.click(assignBtn);
+    expect(onRowClick).not.toHaveBeenCalled();
+    expect(screen.getByTestId('team-assign-popover')).toBeInTheDocument();
+    // Keeps the hover strip visible while the popover is open.
+    expect(strip.className.split(/\s+/)).toContain('flex');
+    expect(strip.className.split(/\s+/)).not.toContain('hidden');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('option', { name: /Josh Jones/ }));
+    });
+    expect(onRowClick).not.toHaveBeenCalled();
+    expect(store.assign).toHaveBeenCalledWith(
+      ref.key,
+      expect.objectContaining({ id: 'e1' }),
+      'cj',
+      { name: 'Josh Jones', email: 'josh@example.org' },
+    );
   });
 });

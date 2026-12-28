@@ -7,18 +7,10 @@ import { call, type Call } from "./core/batch";
 import { answerFor } from './core/calls';
 import type { JmapErrorInfo } from './core/errors';
 import type { JmapResponse } from './core/protocol';
-import type { DeliveryStatus, Email, EmailAddress, EmailSubmission, RejectedRecipient } from './types';
+import type { DeliveryStatus, Email, EmailAddress, EmailSubmission, Identity, RejectedRecipient } from './types';
 import type { MessagePriority } from '@/lib/message-priority';
 import { splitMailbox } from '@/lib/rfc5322-mailbox';
 import { generateUUID } from '@/lib/uuid';
-
-/** A scheduled send later than the server's hold limit. */
-export class ScheduleTooLateError extends Error {
-  constructor(readonly maxSeconds?: number) {
-    super('Scheduled send time is later than the server allows');
-    this.name = 'ScheduleTooLateError';
-  }
-}
 
 /**
  * The server refused a new EmailSubmission with `overQuota`, and removing the
@@ -70,21 +62,6 @@ export const SUBMISSION_ROOM_RECHECK_MS = 5 * 60 * 1000;
 
 /** Upper bound on the pages one prune or change-log walk reads. */
 export const SUBMISSION_SCAN_MAX_PAGES = 40;
-
-/**
- * Stalwart advertises `maxDelayedSend` as a fixed 30 days, while its MTA
- * rejects any hold beyond the `futureRelease` limit, 7 days by default,
- * with "501 5.5.4 Requested hold time exceeds maximum of N seconds".
- */
-export const STALWART_ADVERTISED_MAX_DELAYED_SEND = 30 * 24 * 60 * 60;
-
-export const STALWART_DEFAULT_MAX_HOLD = 7 * 24 * 60 * 60;
-
-/** The hold limit named in a rejected submission, if that was the reason. */
-export function parseHoldLimit(description: string | undefined): number | null {
-  const m = description?.match(/hold time exceeds maximum of (\d+) seconds/i);
-  return m ? Number(m[1]) : null;
-}
 
 /**
  * The method errors of a send request. JMAP names a failed call `"error"`
@@ -330,10 +307,7 @@ export function isSmimeEmail(email: Pick<Email, 'bodyStructure' | 'attachments'>
 export function generateMessageId(fromEmail: string): string {
   const at = fromEmail.lastIndexOf('@');
   const domain = at > 0 ? fromEmail.slice(at + 1) : 'localhost';
-  // FTM fix (2026-08-22): crypto.randomUUID() only exists in SECURE contexts (https/localhost).
-  // On a plain-http LAN origin it is undefined, so this line threw AFTER the draft was saved and
-  // BEFORE EmailSubmission/set — send silently failed with drafts piling up. generateUUID() from
-  // lib/uuid falls back to crypto.getRandomValues, which insecure contexts do provide.
+  // crypto.randomUUID is undefined on a plain-http origin.
   return `${Date.now().toString(36)}.${generateUUID()}@${domain}`;
 }
 
@@ -382,6 +356,10 @@ export interface SubmissionSendOptions {
    * checked again here).
    */
   keywords?: string[];
+  /** Pre-resolved Sent/Drafts mailbox ids for `accountId`, skipping Mailbox/get when matched. */
+  resolvedMailboxes?: { accountId: string; sentId: string; draftsId: string };
+  /** Pre-resolved sending identities for `accountId`, skipping Identity/get when matched. */
+  resolvedIdentities?: { accountId: string; list: Identity[] };
 }
 
 /** The MAIL FROM / RCPT TO parameters the options translate to. */
@@ -451,11 +429,6 @@ export function rescheduledEnvelope(
     rcptTo,
   };
 }
-
-export type SubmissionCapability = {
-  maxDelayedSend?: number;
-  submissionExtensions?: unknown;
-};
 
 /** An identity address that is exactly `from` (both lower-cased by the caller or here). */
 export function identityEmailMatchesExactly(identityEmail: string | undefined, from: string): boolean {

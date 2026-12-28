@@ -5,12 +5,15 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { ToolbarButton } from "@/components/ui/toolbar";
-import { ChevronLeft, ChevronRight, Upload, ChevronDown, ArrowLeft, Menu, MoreVertical, RefreshCw, Search, Printer, CalendarDot, Rss, Plus } from "@/components/icons";
+import { ChevronLeft, ChevronRight, Upload, ChevronDown, ArrowLeft, Menu, MoreVertical, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Printer, CalendarDot, Rss, Plus } from "@/components/icons";
 import { ContextMenu, ContextMenuCheckItem, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu";
 import { useContextMenu } from "@/hooks/use-context-menu";
+import { useFoldLevel } from "@/hooks/use-fold-level";
+import { cn } from "@/lib/cn";
 import { startOfWeek } from "date-fns";
 import { PhoneHeaderActions } from "@/components/layout/phone-header-actions";
 import type { CalendarViewMode } from "@/stores/calendar/types";
+import { TEAM_VIEWS } from "@/lib/team-availability";
 import { useCalendarLocale } from "@/hooks/use-calendar-locale";
 import { displayNow } from "@/lib/timezone";
 
@@ -30,6 +33,9 @@ interface CalendarToolbarProps {
   createLabel?: string;
   onBookings?: () => void;
   onPolls?: () => void;
+  /** Off for everyone: the entry is an admin's way to the switch. */
+  bookingsOff?: boolean;
+  pollsOff?: boolean;
   onImport?: () => void;
   onSubscribe?: () => void;
   /** Reload calendars, events and subscriptions. */
@@ -39,6 +45,8 @@ interface CalendarToolbarProps {
   isMobile?: boolean;
   onNavigateBack?: () => void;
   enableCalendarTasks?: boolean;
+  /** List the Team views (week and month) in the view menu: the server shares free/busy. */
+  showTeamViews?: boolean;
   /** Show a burger button at the start that shows or hides the sidebar. */
   onMenuClick?: () => void;
   /** Whether the sidebar is currently shown (for the burger's aria-expanded). */
@@ -52,11 +60,11 @@ interface CalendarToolbarProps {
   showCreateButton?: boolean;
   /** The search box, shown before the ⋮ on wider screens. */
   searchField?: ReactNode;
-  /** Phones: opens the search row in place of the date row. */
+  /** Phones, and rows without room for the field: opens the search row in place of the date row. */
   onOpenSearch?: () => void;
-  /** Phones: the open search row's field; null while it is closed. */
+  /** The open search row's field; null while it is closed. */
   mobileSearchField?: ReactNode;
-  /** Phones: closes the search row. */
+  /** Closes the search row. */
   onCloseSearch?: () => void;
   /** The plugin side panel's button, at the very end of the row (desktop and tablet). */
   panelToggle?: ReactNode;
@@ -66,10 +74,12 @@ interface CalendarToolbarProps {
   showViewSwitcher?: boolean;
   /** More buttons before the ⋮ (desktop and tablet). */
   actions?: ReactNode;
+  /** Entries at the end of the ⋮ menu, e.g. the plugin buttons of `actions` that didn't fit (PluginMenuSection). */
+  moreExtra?: (close: () => void) => ReactNode;
 }
 
 // Shortcut keys handled by the calendar app (see its keydown handler).
-const VIEW_SHORTCUTS: Record<CalendarViewMode, string> = {
+const VIEW_SHORTCUTS: Partial<Record<CalendarViewMode, string>> = {
   day: "D",
   week: "W",
   month: "M",
@@ -90,6 +100,8 @@ export function CalendarToolbar({
   createLabel,
   onBookings,
   onPolls,
+  bookingsOff,
+  pollsOff,
   onImport,
   onSubscribe,
   onRefresh,
@@ -97,6 +109,7 @@ export function CalendarToolbar({
   isMobile,
   onNavigateBack,
   enableCalendarTasks,
+  showTeamViews,
   onMenuClick,
   sidebarOpen,
   menuTogglesSidebar,
@@ -109,6 +122,7 @@ export function CalendarToolbar({
   title,
   showViewSwitcher = true,
   actions,
+  moreExtra,
 }: CalendarToolbarProps) {
   const t = useTranslations("calendar");
   const tCommon = useTranslations("common");
@@ -136,28 +150,35 @@ export function CalendarToolbar({
   // The views scroll freely (#759): while the user has scrolled away from
   // the selected day, the title describes what is on screen instead.
   const titleDate = visibleDate ?? selectedDate;
-  const getDateLabel = (): string => {
+  const getDateLabel = (short = isMobile): string => {
     if (title) return title;
+    // A phone measures its title itself (FittingTitle).
+    const monthLabel = short && !isMobile ? formatMonthYearShort(titleDate) : formatMonthYear(titleDate);
     switch (viewMode) {
       case "month":
-        return formatMonthYear(titleDate);
+        return monthLabel;
       case "week": {
         // A reported visible date is the first column in view; the selected
         // day is shown from the start of its week.
         // Three days a page start at the selected day, not the week's first.
         if (visibleSpan) return formatWeekRange(visibleDate ?? selectedDate, visibleSpan);
         const ws = visibleDate ?? startOfWeek(selectedDate, { weekStartsOn });
-        return isMobile
+        return short
           ? formatWeekRangeShort(ws)
           : formatWeekRange(ws);
       }
       case "day":
         // A phone's row has room for "Oct 28"; the full date is the tooltip.
-        return isMobile
+        return short
           ? formatDayShort(titleDate)
           : formatFullDate(titleDate);
       case "agenda":
-        return formatMonthYear(titleDate);
+      case "team-month":
+        return monthLabel;
+      case "team-week": {
+        const ws = startOfWeek(selectedDate, { weekStartsOn });
+        return short ? formatWeekRangeShort(ws) : formatWeekRange(ws);
+      }
       case "tasks":
         return t("views.tasks");
     }
@@ -187,21 +208,22 @@ export function CalendarToolbar({
         <MoreVertical />
       </ToolbarButton>
       <ContextMenu ref={moreMenuRef} isOpen={moreMenu.isOpen} position={moreMenu.position} onClose={closeMoreMenu}>
-        {onBookings && <ContextMenuItem icon={CalendarDot} label={tBooking("title")} onClick={pick(onBookings)} />}
-        {onPolls && <ContextMenuItem icon={CalendarDot} label={tPolls("title")} onClick={pick(onPolls)} />}
+        {onBookings && <ContextMenuItem icon={CalendarDot} label={tBooking(bookingsOff ? "turn_on" : "title")} onClick={pick(onBookings)} />}
+        {onPolls && <ContextMenuItem icon={CalendarDot} label={tPolls(pollsOff ? "turn_on" : "title")} onClick={pick(onPolls)} />}
         {onImport && <ContextMenuItem icon={Upload} label={t("toolbar.import")} onClick={pick(onImport)} />}
         {onSubscribe && <ContextMenuItem icon={Rss} label={t("toolbar.subscribe")} onClick={pick(onSubscribe)} />}
         {onRefresh && (onImport || onSubscribe) && <ContextMenuSeparator />}
         {onRefresh && <ContextMenuItem icon={RefreshCw} label={tCommon("refresh")} onClick={pick(onRefresh)} />}
         {onPrint && <ContextMenuItem icon={Printer} label={tCommon("print")} onClick={pick(onPrint)} />}
+        {moreExtra?.(closeMoreMenu)}
       </ContextMenu>
     </>
   ) : null;
   // The same entries in the phone header's ⋮.
   const phoneMenuItems = hasMoreMenu ? (close: () => void) => (
     <>
-      {onBookings && <ContextMenuItem icon={CalendarDot} label={tBooking("title")} onClick={() => { close(); onBookings(); }} />}
-      {onPolls && <ContextMenuItem icon={CalendarDot} label={tPolls("title")} onClick={() => { close(); onPolls(); }} />}
+      {onBookings && <ContextMenuItem icon={CalendarDot} label={tBooking(bookingsOff ? "turn_on" : "title")} onClick={() => { close(); onBookings(); }} />}
+      {onPolls && <ContextMenuItem icon={CalendarDot} label={tPolls(pollsOff ? "turn_on" : "title")} onClick={() => { close(); onPolls(); }} />}
       {onImport && <ContextMenuItem icon={Upload} label={t("toolbar.import")} onClick={() => { close(); onImport(); }} />}
       {onSubscribe && <ContextMenuItem icon={Rss} label={t("toolbar.subscribe")} onClick={() => { close(); onSubscribe(); }} />}
       {onRefresh && <ContextMenuItem icon={RefreshCw} label={tCommon("refresh")} onClick={() => { close(); onRefresh(); }} />}
@@ -212,7 +234,7 @@ export function CalendarToolbar({
 
 
 
-  const currentViewLabel = t(`views.${viewMode}`);
+  const currentViewLabel = t(`views.${viewLabelKey(viewMode)}`);
   // One menu of views for both layouts: on the desktop under the view
   // button, on a phone under the title.
   const viewMenuElement = (
@@ -227,7 +249,34 @@ export function CalendarToolbar({
           onClick={() => { closeViewMenu(); onViewModeChange(v); }}
         />
       ))}
+      {/* Who is away, over a week or a month (#1878). */}
+      {showTeamViews && <ContextMenuSeparator />}
+      {showTeamViews && TEAM_VIEWS.map((v) => (
+        <ContextMenuCheckItem
+          key={v}
+          kind="radio"
+          checked={v === viewMode}
+          label={t(`views.${viewLabelKey(v)}`)}
+          onClick={() => { closeViewMenu(); onViewModeChange(v); }}
+        />
+      ))}
     </ContextMenu>
+  );
+
+  const rowRef = useRef<HTMLDivElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const label = getDateLabel();
+  // Too little room: first the search is a button, then the period is short.
+  const fold = useFoldLevel(rowRef, toolsRef, 2, [isMobile, viewMode, label, currentViewLabel, !!searchField, !!mobileSearchField, hasMoreMenu, showCreateButton, !!panelToggle].join("|"));
+  const searchFolded = fold >= 1 && !!searchField && !!onOpenSearch;
+
+  const searchRow = (
+    <>
+      <IconButton size="icon-lg" label={t("search.close")} onClick={onCloseSearch} className="-ms-1 touch-manipulation">
+        <ArrowLeft />
+      </IconButton>
+      <div className="flex-1 min-w-0">{mobileSearchField}</div>
+    </>
   );
 
   if (isMobile) {
@@ -236,14 +285,7 @@ export function CalendarToolbar({
     return (
       <div className="border-b border-border">
         <div data-window-top-row="" className="flex min-h-14 items-center gap-1 px-2 py-1">
-          {mobileSearchField ? (
-            <>
-              <IconButton size="icon-lg" label={t("search.close")} onClick={onCloseSearch} className="-ms-1 touch-manipulation">
-                <ArrowLeft />
-              </IconButton>
-              <div className="flex-1 min-w-0">{mobileSearchField}</div>
-            </>
-          ) : (
+          {mobileSearchField ? searchRow : (
             <>
               {/* The way back to the month takes the menu's place. */}
               {onMenuClick && !onNavigateBack && (
@@ -259,7 +301,7 @@ export function CalendarToolbar({
               <FittingTitle
                 full={getDateLabel()}
                 // A month the row has no room for reads "Dec 2026".
-                short={!title && (viewMode === "month" || viewMode === "agenda") ? formatMonthYearShort(titleDate) : null}
+                short={!title && (viewMode === "month" || viewMode === "agenda" || viewMode === "team-month") ? formatMonthYearShort(titleDate) : null}
                 tooltip={viewMode === "day" ? formatFullDate(titleDate) : getDateLabel()}
                 menu={showViewSwitcher ? {
                   open: viewMenu.isOpen,
@@ -288,8 +330,11 @@ export function CalendarToolbar({
   }
 
 
+  const headerClass = "flex items-center gap-1 px-3 h-14 box-content border-b border-border flex-shrink-0";
+  if (mobileSearchField) return <div data-app-bar="" className={headerClass}>{searchRow}</div>;
+
   return (
-    <div className="flex items-center gap-1 px-3 h-14 box-content border-b border-border flex-shrink-0">
+    <div ref={rowRef} data-app-bar="" className={headerClass}>
       {onMenuClick && (
         <ToolbarButton
           label={menuTogglesSidebar ? t(sidebarOpen ? "nav_hide_sidebar" : "nav_show_sidebar") : t("nav_open_menu")}
@@ -297,7 +342,8 @@ export function CalendarToolbar({
           className="me-1"
           aria-expanded={sidebarOpen}
         >
-          <Menu />
+          {/* The sign Mail's sidebar has for the same; the drawer of a narrow window opens from a menu button. */}
+          {!menuTogglesSidebar ? <Menu /> : sidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
         </ToolbarButton>
       )}
       {showCreateButton && (
@@ -315,7 +361,7 @@ export function CalendarToolbar({
             variant="outline"
             size="xs"
             onClick={onToday}
-            className="me-1"
+            className="me-1 shrink-0"
             title={formatFullDate(displayNow())}
           >
             {t("views.today")}
@@ -328,20 +374,23 @@ export function CalendarToolbar({
           </ToolbarButton>
         </>
       )}
-      <h1 className="ms-2 text-base font-semibold truncate select-none" title={getDateLabel()}>
-        {getDateLabel()}
+      <h1 className={cn("ms-2 me-2 text-base font-semibold truncate select-none", fold < 2 && "shrink-0")} title={label}>
+        {fold < 2 ? label : getDateLabel(true)}
       </h1>
 
-      <div className="flex-1" />
-
-      {searchField}
+      <div ref={toolsRef} className={cn("flex items-center gap-1", fold < 2 ? "flex-1 min-w-0 justify-end" : "ms-auto shrink-0")}>
+      {searchFolded ? (
+        <ToolbarButton label={t("search.title")} onClick={onOpenSearch}>
+          <Search />
+        </ToolbarButton>
+      ) : searchField}
 
       {actions}
 
       {moreButton}
 
       {showViewSwitcher && (
-      <div className="relative ms-1">
+      <div className="relative ms-1 shrink-0">
         <Button
           variant="outline"
           size="xs"
@@ -360,13 +409,19 @@ export function CalendarToolbar({
       )}
 
       {/* The row is px-3; the margin puts the button where the reader has it (px-4, lg:px-6). */}
-      {panelToggle && <div className="flex items-center ms-1 me-1 lg:me-3" data-panel-toggle-slot="">{panelToggle}</div>}
+      {panelToggle && <div className="flex items-center ms-1 me-1 lg:me-3 shrink-0" data-panel-toggle-slot="">{panelToggle}</div>}
+      </div>
     </div>
   );
 }
 
+/** A view's key under calendar.views (team-week is views.team_week). */
+function viewLabelKey(view: CalendarViewMode): string {
+  return view.replace("-", "_");
+}
+
 /**
- * The phone's title: the period, and the views' menu when it opens one. It
+ * The title: the period, and the views' menu when it opens one. It
  * takes the room the row leaves and shows `short` when `full` doesn't fit,
  * instead of cutting the year off.
  */

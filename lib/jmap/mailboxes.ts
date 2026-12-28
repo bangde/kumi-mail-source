@@ -12,12 +12,15 @@ import { jmapError } from "./core/errors";
 import type { ClientHost } from "./client-host";
 import * as mail from "./core/mail";
 import { scopedId } from "./scoped-ids";
-import { type JmapResponse } from "./core/protocol";
+import { type JmapResponse, MAIL_CAPABILITY, usingCapabilities } from "./core/protocol";
+import { QUOTA_CAPABILITY, type JmapQuota } from "./core/quota";
+import { toStorageQuota, type StorageQuota } from "@/lib/quota";
 import { answerAt, answerFor, resultOf } from "./core/calls";
 import { stalwartChangeId } from "./stalwart-state";
 import { getOfflineHooks } from "./offline-hooks";
 import { HiddenFolderRegistry, splitHiddenFolders } from "@/lib/team-mailboxes/hidden-folders";
 import { mailboxListCapped } from "./mailbox-wire";
+import { isAccountAccessDenial } from "./partial-accounts";
 
 export class MailboxSteps {
   constructor(private readonly c: ClientHost) {}
@@ -91,16 +94,24 @@ export class MailboxSteps {
       throw error instanceof Error ? error : new Error('Failed to get mailboxes');
     }
   }
-  async getAllMailboxes(): Promise<Mailbox[]> {
-    return (await this.getAllMailboxesWithState()).mailboxes;
+  async getAllMailboxes(options?: { onFailedAccounts?: (accountIds: string[]) => void }): Promise<Mailbox[]> {
+    const { mailboxes, failedAccountIds } = await this.getAllMailboxesWithState();
+    if (failedAccountIds) options?.onFailedAccounts?.(failedAccountIds);
+    return mailboxes;
   }
   /**
    * Like getAllMailboxes, but also returns the Mailbox collection `state`
    * (RFC 8620 §5.1) of every account fetched, keyed by accountId. The store
    * remembers those states so a later push can be resolved with
    * Mailbox/changes (delta) instead of re-fetching every folder tree.
+   *
+   * `failedAccountIds` names the shared accounts that couldn't answer: their
+   * folders are missing from the list, not gone. A shared account that refuses
+   * access has no folders here. Throws when the own account fails.
    */
-  async getAllMailboxesWithState(): Promise<{ mailboxes: Mailbox[]; states: Record<string, string> }> {
+  async getAllMailboxesWithState(
+    options?: { includeQuota?: boolean },
+  ): Promise<{ mailboxes: Mailbox[]; states: Record<string, string>; quota?: StorageQuota | null; failedAccountIds?: string[] }> {
     try {
       const allMailboxes: Mailbox[] = [];
       const states: Record<string, string> = {};
@@ -110,21 +121,43 @@ export class MailboxSteps {
         return { mailboxes: await this.getMailboxes(), states };
       }
 
-      let fetchFailed = false;
-      let paginationFailed = false;
+      const failed = new Set<string>();
+      let quotaResult: StorageQuota | null | undefined;
+      const carryQuota = Boolean(options?.includeQuota && this.c.api.supportsQuota() && !this.c.offlineOnly);
 
       // One Mailbox/get per account, packed maxCallsInRequest to a request and
       // a few requests in flight at once. One request per account, one after
       // the other, made the folder tree wait N round trips: ~14 s for 300
       // shared accounts behind a proxy (#1409). Half of maxConcurrentRequests
       // leaves room for the message list and push requests that run at login.
-      const batches = batched(accountIds, itemsPerRequest(this.c.api.getMaxCallsInRequest(), 1));
+      const maxCalls = this.c.api.getMaxCallsInRequest();
+      const batches = batched(accountIds, itemsPerRequest(maxCalls, 1));
       const perAccount: Mailbox[][] = accountIds.map(() => []);
 
       const fetchBatch = async (batch: string[], offset: number) => {
+        const calls: Call[] = batch.map((accountId, i): Call => call("Mailbox/get",
+          { accountId, properties: mail.MAILBOX_PROPERTIES }, String(i)));
+        const withQuotaHere = carryQuota && offset === 0 && calls.length < maxCalls;
+        if (withQuotaHere) {
+          calls.push(call("Quota/get", { accountId: this.c.accountId }, "q"));
+        }
         try {
-          const response = await sendBatch(this.c.transport, batch.map((accountId, i): Call => call("Mailbox/get",
-            { accountId, properties: mail.MAILBOX_PROPERTIES }, String(i))), undefined, { skipOfflineRecord: true });
+          const response = await sendBatch(
+            this.c.transport,
+            calls,
+            withQuotaHere ? usingCapabilities(QUOTA_CAPABILITY, MAIL_CAPABILITY) : undefined,
+            { skipOfflineRecord: true },
+          );
+          if (withQuotaHere) {
+            const qMatch = answerFor(response, "q");
+            if (qMatch?.[0] === "Quota/get") {
+              getOfflineHooks()?.record(this.c.api,
+                [call("Quota/get", { accountId: this.c.accountId })],
+                { methodResponses: [["Quota/get", qMatch[1], "0"]] },
+              );
+              quotaResult = toStorageQuota((qMatch[1]?.list || []) as JmapQuota[]);
+            }
+          }
 
           for (const [i, accountId] of batch.entries()) {
             let match = answerFor(response, String(i));
@@ -135,14 +168,14 @@ export class MailboxSteps {
                 const complete = await this.#fetchMailboxTree(accountId);
                 match = answerAt(complete);
               } catch (error) {
-                fetchFailed = true;
-                paginationFailed = true;
+                failed.add(accountId);
                 console.error(`Failed to fetch all mailboxes for account ${accountId}:`, error);
                 continue;
               }
             }
             if (match?.[0] !== "Mailbox/get") {
-              if (match) debug.warn('jmap', `[JMAP Mailbox] getAllMailboxes: account ${accountId} answered ${match[0]}`, match[1]);
+              debug.warn('jmap', `[JMAP Mailbox] getAllMailboxes: account ${accountId} answered ${match?.[0] ?? 'nothing'}`, match?.[1]);
+              if (!isAccountAccessDenial((match?.[1] as { type?: string } | undefined)?.type)) failed.add(accountId);
               continue;
             }
             getOfflineHooks()?.record(this.c.api,
@@ -163,7 +196,7 @@ export class MailboxSteps {
             perAccount[offset + i] = rawMailboxes.map((mb) => this.#mapRawMailbox(mb, accountId));
           }
         } catch (error) {
-          fetchFailed = true;
+          for (const accountId of batch) failed.add(accountId);
           console.error(`Failed to fetch mailboxes for accounts ${batch.join(', ')}:`, error);
         }
       };
@@ -180,23 +213,24 @@ export class MailboxSteps {
       );
       await Promise.all(workers);
 
-      // The store replaces the whole folder list on a successful refresh.
-      // Never publish sibling accounts as a complete list after paging fails.
-      if (paginationFailed) throw new Error('Failed to load the complete mailbox list');
+      // Without the own account's folders there is no list worth showing: the
+      // caller keeps the one it has.
+      if (failed.has(this.c.accountId)) throw new Error('Failed to load the complete mailbox list');
 
       // Accounts keep the session's order, whichever batch answered first.
       for (const mailboxes of perAccount) allMailboxes.push(...mailboxes);
 
-      // If every account fetch failed (e.g. a transient maxConcurrentRequests
-      // limit during a burst of deletes) we have an empty list that is NOT a
-      // real "this account has no mailboxes" result. Throwing lets the caller's
-      // catch preserve the existing folder list instead of clobbering it with
-      // [] — which would leave the sidebar stuck on "Loading mailboxes...".
-      if (allMailboxes.length === 0 && fetchFailed) {
+      // Nothing from the accounts that answered is not "no folders at all".
+      if (allMailboxes.length === 0 && failed.size > 0) {
         throw new Error('Failed to fetch mailboxes for all accounts');
       }
 
-      return { mailboxes: allMailboxes, states };
+      return {
+        mailboxes: allMailboxes,
+        states,
+        ...(quotaResult !== undefined ? { quota: quotaResult } : {}),
+        ...(failed.size > 0 ? { failedAccountIds: [...failed] } : {}),
+      };
     } catch (error) {
       // No placeholder fallback (see getMailboxes): the caller keeps its
       // current list rather than showing a folder tree the server never sent.
@@ -263,16 +297,7 @@ export class MailboxSteps {
     try {
       const result = await mail.getChanges(this.c.transport, type, targetAccountId, sinceState, maxChanges, { onError: 'empty', empty: null });
       if (!result) return null;
-      const r = result as {
-        oldState?: string;
-        newState?: string;
-        hasMoreChanges?: boolean;
-        created?: string[];
-        updated?: string[];
-        destroyed?: string[];
-        updatedProperties?: string[] | null;
-      };
-      if (typeof r.newState !== 'string') return null;
+      if (typeof result.newState !== 'string') return null;
       // Stalwart's change ids only grow. A newState below sinceState means its
       // counters went back - a restore, or an upgrade that kept the old change
       // log but restarted the counters lower (1.0 counts per collection where
@@ -283,20 +308,20 @@ export class MailboxSteps {
       // node already handed out. That costs one extra full fetch.
       if (this.c.api.hasAccountCapability('urn:stalwart:jmap', targetAccountId)) {
         const since = stalwartChangeId(sinceState);
-        const next = stalwartChangeId(r.newState);
+        const next = stalwartChangeId(result.newState);
         if (since !== null && next !== null && next < since) {
-          debug.warn('jmap', `[JMAP] ${type}/changes went back from ${sinceState} to ${r.newState}, falling back to a full fetch`);
+          debug.warn('jmap', `[JMAP] ${type}/changes went back from ${sinceState} to ${result.newState}, falling back to a full fetch`);
           return null;
         }
       }
       return {
-        oldState: r.oldState ?? sinceState,
-        newState: r.newState,
-        hasMoreChanges: r.hasMoreChanges === true,
-        created: r.created ?? [],
-        updated: r.updated ?? [],
-        destroyed: r.destroyed ?? [],
-        updatedProperties: Array.isArray(r.updatedProperties) ? r.updatedProperties : null,
+        oldState: result.oldState ?? sinceState,
+        newState: result.newState,
+        hasMoreChanges: result.hasMoreChanges === true,
+        created: result.created ?? [],
+        updated: result.updated ?? [],
+        destroyed: result.destroyed ?? [],
+        updatedProperties: Array.isArray(result.updatedProperties) ? result.updatedProperties : null,
       };
     } catch (error) {
       debug.log('jmap', `[JMAP] ${type}/changes since ${sinceState} unavailable, falling back to a full fetch`, error);

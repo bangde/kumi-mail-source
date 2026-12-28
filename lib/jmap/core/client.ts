@@ -60,8 +60,6 @@ export class JmapCore extends PushConnection {
   /** The same for work nobody waits on (counts, owners, quota): it goes after what someone waits for. */
   protected readonly backgroundTransport: JmapTransport;
 
-  protected lastPingTime: number = 0;
-
   protected pingInterval: ReturnType<typeof setInterval> | null = null;
 
   // Consecutive keep-alive failures; failed pings skip upcoming ticks
@@ -88,9 +86,13 @@ export class JmapCore extends PushConnection {
           body,
         }, { timeoutMs }), JmapCore.REQUEST_TIMEOUT_MS, { kind: 'upload' });
       },
-      download: (accountId, blobId, name, type) => {
+      download: (accountId, blobId, name, type, options) => {
         const url = this.getBlobDownloadUrl(blobId, name, type, accountId);
-        return this.inSlot((timeoutMs) => this.authenticatedFetch(url, {}, { timeoutMs }), JmapCore.REQUEST_TIMEOUT_MS, { kind: 'download' });
+        return this.inSlot(
+          (timeoutMs) => this.authenticatedFetch(url, {}, { timeoutMs }),
+          JmapCore.REQUEST_TIMEOUT_MS,
+          { kind: options?.background ? 'background' : 'download' },
+        );
       },
       accountFor: (capability) => this.primaryAccountFor(capability),
       account: (accountId) => this.accounts[accountId],
@@ -106,6 +108,7 @@ export class JmapCore extends PushConnection {
     this.backgroundTransport = {
       ...this.transport,
       request: (methodCalls, using, options) => this.request(methodCalls, using, { ...options, background: true }),
+      download: (accountId, blobId, name, type, options) => this.transport.download(accountId, blobId, name, type, { ...options, background: true }),
     };
     this.blobs = this.blobTransfers();
   }
@@ -209,7 +212,7 @@ export class JmapCore extends PushConnection {
       this.requestSlots.limitChanged();
       this.apiUrl = session.apiUrl;
       this.downloadUrl = session.downloadUrl;
-      this.accounts = session.accounts || {};
+      this.accounts = session.accounts;
 
       const mailAccount = session.primaryAccounts?.["urn:ietf:params:jmap:mail"];
       const fallbackAccount = Object.keys(this.accounts)[0];
@@ -303,7 +306,6 @@ export class JmapCore extends PushConnection {
       throw new Error('Not connected');
     }
 
-    const now = Date.now();
     const response = await sendBatch(this.transport, [
       call("Core/echo", { ping: "pong" })
     ], undefined, options?.background ? { background: true, deadlineCountsWait: options.deadlineCountsWait } : undefined);
@@ -311,7 +313,6 @@ export class JmapCore extends PushConnection {
     if (!resultOf(answerAt(response), "Core/echo")) {
       throw new Error('Ping failed');
     }
-    this.lastPingTime = now;
   }
 
   async reconnect(): Promise<void> {
@@ -386,6 +387,9 @@ export class JmapCore extends PushConnection {
       throw error;
     }
     this.lastAnswerFromDevice = false;
+    if (Array.isArray(answer?.methodResponses)) {
+      this.recordStatesFromResponses(answer.methodResponses);
+    }
     interceptor?.answered(this, methodCalls, answer, { keep: !opts?.skipOfflineRecord });
     return asAsked(answer);
   }

@@ -5,6 +5,18 @@ import type { ComposerDraftData } from "@/components/email/email-composer";
 import type { EmailWriteSource } from "@/stores/email/types";
 import type { ComposePrefill } from "@/lib/plugin-compose-gate";
 import type { QuoteHeader } from "@/lib/plugin-types";
+import { draftWasDeleted, onDraftsDeleted } from "@/lib/compose/deleted-drafts";
+import { keepRescuedDraft, takeRescuedDraft } from "@/lib/popout/rescued-drafts";
+import { loginIsHere } from "@/lib/login-client";
+
+/**
+ * Whether the login `draft` was written in is still here. Without it the draft
+ * could not be saved or sent, so it is not opened: it waits (keepRescuedDraft)
+ * until that login is back.
+ */
+export function draftLoginIsHere({ composerLogin }: ComposerDraftData): boolean {
+  return !composerLogin || loginIsHere(composerLogin);
+}
 
 export type ComposerMode = 'compose' | 'reply' | 'replyAll' | 'forward';
 
@@ -20,6 +32,8 @@ export function useComposerSession(isMobile: boolean, setActiveView: (view: 'lis
   const [showComposer, setShowComposer] = useState(false);
   const [composerMode, setComposerMode] = useState<ComposerMode>('compose');
   const [composerDraftText, setComposerDraftText] = useState("");
+  // Reply with attachments: the reply starts with the original's files.
+  const [composerAttachOriginals, setComposerAttachOriginals] = useState(false);
   const [pendingDraft, setPendingDraft] = useState<ComposerDraftData | null>(null);
   const [composerSessionId, setComposerSessionId] = useState(0);
   // Mountain View draws the composer in a window, a card or the reading pane
@@ -43,6 +57,19 @@ export function useComposerSession(isMobile: boolean, setActiveView: (view: 'lis
   const [resumedReplySession, setResumedReplySession] = useState<number | null>(null);
   const showComposerRef = useRef(showComposer);
   showComposerRef.current = showComposer;
+  const pendingDraftRef = useRef(pendingDraft);
+  pendingDraftRef.current = pendingDraft;
+  // The "Continue draft" bar's draft deleted another way (the list, a pop-out's
+  // bin, the bin of a composer since replaced): the bar goes. Text the server
+  // never had stays, as a draft to come. An open composer's draft is its own.
+  useEffect(() => onDraftsDeleted((deleted) => {
+    if (showComposerRef.current) return;
+    setPendingDraft((current) => {
+      if (!current || !draftWasDeleted(deleted, current)) return current;
+      if (!current.unsaved) return null;
+      return { ...current, draftId: null, draftAccountId: undefined, draftLocalAccountId: undefined };
+    });
+  }), []);
   // "Always write messages in a new window": the next composer opens here all the same
   // (it came back from its window, or opens to save before a sign-out), and the session
   // of the one that does.
@@ -81,18 +108,47 @@ export function useComposerSession(isMobile: boolean, setActiveView: (view: 'lis
     else resolve();
   }), []);
 
+  // Text under "Continue draft" the server doesn't have, before another message
+  // takes its place: it is offered again once that one has closed.
+  const keepWaitingDraft = useCallback(() => {
+    const waiting = pendingDraftRef.current;
+    if (showComposerRef.current || !waiting?.unsaved) return;
+    pendingDraftRef.current = null;
+    keepRescuedDraft(waiting);
+  }, []);
+
+  /** The waiting text of a saved draft about to be opened: the newest there is, and opened twice it would become two drafts. */
+  const takeWaitingDraft = useCallback((draft: { id: string; accountId?: string; localAccountId?: string }): ComposerDraftData | null => {
+    const isIt = (waiting: ComposerDraftData) => draftLoginIsHere(waiting) && draftWasDeleted({ ids: [draft.id], accountId: draft.accountId, localAccountId: draft.localAccountId }, waiting);
+    const waiting = pendingDraftRef.current;
+    if (showComposerRef.current || !waiting?.unsaved || !isIt(waiting)) return takeRescuedDraft(isIt);
+    pendingDraftRef.current = null;
+    return waiting;
+  }, []);
+
+  /** Puts a draft under "Continue draft", or behind the message being written. */
+  const offerDraft = useCallback((draft: ComposerDraftData) => {
+    if (!showComposerRef.current) {
+      keepWaitingDraft();
+      setPendingDraft(draft);
+    } else if (draft.unsaved) keepRescuedDraft(draft);
+  }, [keepWaitingDraft]);
+
   // Force a clean composer remount on every fresh entry point so prior
   // compose state can't bleed into the new session (#329 C). The composer is
   // keyed on composerSessionId, and pendingDraft would otherwise pin the
   // composer to a stale draft from a discarded reply.
   const startFreshComposerSession = useCallback(() => {
+    keepWaitingDraft();
     setComposerSessionId(id => id + 1);
     setPendingDraft(null);
-  }, []);
+  }, [keepWaitingDraft]);
 
   /** Shows the composer as it stands, in `mode` when given; a phone shows the reader's pane for it. */
   const revealComposer = useCallback((mode?: ComposerMode) => {
     if (mode) setComposerMode(mode);
+    // At once: a waiting draft must not take the place of the one opening.
+    showComposerRef.current = true;
     setShowComposer(true);
     if (isMobile) setActiveView('viewer');
   }, [isMobile, setActiveView]);
@@ -102,10 +158,15 @@ export function useComposerSession(isMobile: boolean, setActiveView: (view: 'lis
    * text means none: a new message or a forward after a reply that started
    * with text began with that text too.
    */
-  const openFreshComposer = useCallback((mode: ComposerMode, start: { draft?: ComposerDraftData; draftText?: string } = {}) => {
+  const openFreshComposer = useCallback((mode: ComposerMode, start: { draft?: ComposerDraftData; draftText?: string; attachOriginals?: boolean } = {}) => {
+    if (start.draft && !draftLoginIsHere(start.draft)) {
+      keepRescuedDraft(start.draft);
+      return;
+    }
     startFreshComposerSession();
     if (start.draft) setPendingDraft(start.draft);
     setComposerDraftText(start.draftText ?? '');
+    setComposerAttachOriginals(!!start.attachOriginals);
     revealComposer(mode);
   }, [startFreshComposerSession, revealComposer]);
 
@@ -114,6 +175,7 @@ export function useComposerSession(isMobile: boolean, setActiveView: (view: 'lis
     setShowComposer(false);
     setComposerMode('compose');
     setComposerDraftText('');
+    setComposerAttachOriginals(false);
     setPendingDraft(null);
     setComposerPrefill(null);
     setComposerInitialFiles(null);
@@ -124,6 +186,7 @@ export function useComposerSession(isMobile: boolean, setActiveView: (view: 'lis
     showComposer, setShowComposer,
     composerMode, setComposerMode,
     composerDraftText, setComposerDraftText,
+    composerAttachOriginals, setComposerAttachOriginals,
     pendingDraft, setPendingDraft,
     composerSessionId, setComposerSessionId, composerSessionRef,
     composerRemount, setComposerRemount, composerRemountRef,
@@ -141,6 +204,7 @@ export function useComposerSession(isMobile: boolean, setActiveView: (view: 'lis
     composerRequestCloseRef,
     mvReplyPoppedOut, handleMvPopOut,
     closeOpenComposer,
+    keepWaitingDraft, takeWaitingDraft, offerDraft,
     startFreshComposerSession,
     revealComposer,
     openFreshComposer,

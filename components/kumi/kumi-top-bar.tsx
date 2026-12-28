@@ -11,8 +11,9 @@ import { useTranslations } from "next-intl";
 import { useShallow } from "zustand/react/shallow";
 import {
   Accessibility, Calendar, Filter, Folder, Keyboard, ListCheck, Mail, MoreVertical, Plus, Puzzle,
-  Settings, Shield, Users, iconForName,
+  Settings, Shield, Users,
 } from "@/components/icons";
+import { NamedIcon } from "@/components/icons/use-named-icon";
 import { openAccessibilityPanel } from "@/components/accessibility/accessibility-quick-panel";
 import { AccountSwitcher } from "@/components/layout/account-switcher";
 import { useSidebarAppBadges } from "@/components/layout/sidebar-app-badge";
@@ -32,7 +33,6 @@ import { openKeyboardShortcuts } from "@/lib/app-commands";
 import { writePluginPageHints, writeRailHints, type RailHint } from "@/lib/boot-skeleton/hints";
 import { getPathPrefix, withBasePath } from "@/lib/browser-navigation";
 import { cn } from "@/lib/cn";
-import { interceptLeave, leaveWhenAllowed } from "@/lib/leave-guard";
 import type { ContactSuggestion } from "@/lib/search-suggestions";
 import { useAuthStore } from "@/stores/auth-store";
 import { useCalendarStore } from "@/stores/calendar-store";
@@ -124,14 +124,12 @@ export function KumiTopBar({
   const isActive = (href: string) => !activeAppId
     && (href === "/" ? pathname === "/" || pathname === "" || pathname.startsWith("/mail") : pathname.startsWith(href));
 
-  /** Goes to a page of the app, past the unsaved-changes guard. */
-  const follow = (e: React.MouseEvent, href: string) => {
-    const leave = () => { if (activeAppId) onCloseInlineApp?.(); };
-    if (!interceptLeave(e, () => { leave(); router.push(href as never); })) leave();
-  };
+  /** The links go to their page by themselves; an app open over the page closes. */
+  const follow = () => { if (activeAppId) onCloseInlineApp?.(); };
   const choose = (run: () => void) => () => { menu.closeContextMenu(); run(); };
   const go = (href: string) => choose(() => {
-    leaveWhenAllowed(() => { if (activeAppId) onCloseInlineApp?.(); router.push(href as never); });
+    follow();
+    router.push(href as never);
   });
 
   // Always the mark for dark surfaces: the bar is dark in both modes.
@@ -142,7 +140,7 @@ export function KumiTopBar({
 
   return (
     <header className="kumi-topbar" data-kumi-topbar="" data-plugin-list-avoid="">
-      <Link href="/" onClick={(e) => follow(e, "/")} className="kumi-brand" aria-label={appName}>
+      <Link href="/" onClick={follow} className="kumi-brand" aria-label={appName}>
         {logoUrl ? <img src={logoUrl} alt="" width={28} height={28} /> : null}
         <span className="kumi-wordmark" aria-hidden="true">{brand}{rest.length > 0 && <span>{rest.join(" ")}</span>}</span>
       </Link>
@@ -156,7 +154,7 @@ export function KumiTopBar({
             <Link
               key={id}
               href={href}
-              onClick={(e) => follow(e, href)}
+              onClick={follow}
               className="kumi-tab"
               data-tour={`nav-${id}`}
               aria-current={active ? "page" : undefined}
@@ -209,7 +207,7 @@ export function KumiTopBar({
         <NotificationBell placement="below" className="kumi-tool" />
         <Link
           href="/settings"
-          onClick={(e) => follow(e, "/settings")}
+          onClick={follow}
           data-tour="nav-settings"
           className="kumi-tool"
           title={t("settings")}
@@ -245,7 +243,7 @@ export function KumiTopBar({
         {pluginPages.map((page) => (
           <ContextMenuItem
             key={`${page.pluginId}/${page.id}`}
-            icon={iconForName(page.icon) ?? Puzzle}
+            icon={({ className }: { className?: string }) => <NamedIcon name={page.icon} fallback={Puzzle} className={className} />}
             label={page.title}
             current={!activeAppId && isPluginPageActive(pathname, page)}
             onClick={go(pluginPageHref(page))}

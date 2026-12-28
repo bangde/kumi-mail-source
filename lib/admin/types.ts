@@ -1,5 +1,6 @@
 // Admin dashboard types
 
+import type { ThemeLayout } from '@/lib/theme-layout';
 import type { OrganisationPolicy } from './organisation-policy';
 import type { PolicyScope } from './policy-scopes';
 
@@ -61,6 +62,12 @@ export interface AdminSessionPayload {
   name?: string;
   /** What let that account in. Absent for the admin password. */
   via?: AdminSignInRoute;
+  /** The admin group that let it in, for `via: 'group'`. */
+  group?: string;
+  /** Its mail server, normalized. */
+  server?: string;
+  /** The login name its cookie slot was signed in with. */
+  login?: string;
 }
 
 /**
@@ -118,6 +125,7 @@ export interface FeatureGates {
   accountArchivePasswordsEnabled: boolean;
   /** Composer "Custom" From: free-text sender address instead of an identity. */
   customFromEnabled: boolean;
+  subAddressingEnabled: boolean;
   /** The Archive action on messages (button, menus, hover, swipe, shortcut). */
   archiveActionEnabled: boolean;
   /** The sidebar lists the Tags above the shared mailboxes instead of below them. */
@@ -157,10 +165,11 @@ export const DEFAULT_FEATURE_GATES: FeatureGates = {
   crossUnreadViewEnabled: false,
   crossStarredViewEnabled: false,
   crossAllViewEnabled: false,
-  unifiedCrossAccountEnabled: false,
+  unifiedCrossAccountEnabled: true,
   accountArchiveEnabled: false,
   accountArchivePasswordsEnabled: false,
   customFromEnabled: true,
+  subAddressingEnabled: true,
   archiveActionEnabled: true,
   tagsAboveSharedEnabled: false,
   structuredMailEnabled: true,
@@ -192,6 +201,8 @@ export interface SignInTheme {
   variants: string[];
   forceEnabled: boolean;
   hasSkin: boolean;
+  /** What the theme sets of the layout (lib/theme-layout.ts). */
+  layout?: ThemeLayout;
   contentHash?: string;
 }
 
@@ -396,6 +407,8 @@ export const CONFIG_ENV_MAP: Record<string, { envVar?: string; fileEnvVar?: stri
   accessibilityStatementUrl: { envVar: 'ACCESSIBILITY_STATEMENT_URL', type: 'url', defaultValue: '' },
   accessibilityFeedbackUrl: { envVar: 'ACCESSIBILITY_FEEDBACK_URL', type: 'string', defaultValue: '' },
   helpUrl: { envVar: 'HELP_URL', type: 'url', defaultValue: '' },
+  // Kumi: the rules for using the mailbox, linked beside Help, Privacy and Terms.
+  programPoliciesUrl: { envVar: 'PROGRAM_POLICIES_URL', type: 'url', defaultValue: '' },
   easyReadUrl: { envVar: 'EASY_READ_URL', type: 'url', defaultValue: '' },
   signLanguageUrl: { envVar: 'SIGN_LANGUAGE_URL', type: 'url', defaultValue: '' },
   // A link under Authentication in Settings > Account to the mail server's
@@ -526,6 +539,10 @@ export const CONFIG_ENV_MAP: Record<string, { envVar?: string; fileEnvVar?: stri
   pluginFrameSubdomain: { envVar: 'PLUGIN_FRAME_SUBDOMAIN', type: 'string', defaultValue: '' },
   parentOrigin: { envVar: 'NEXT_PUBLIC_PARENT_ORIGIN', type: 'string', defaultValue: '' },
   settingsSyncEnabled: { envVar: 'SETTINGS_SYNC_ENABLED', type: 'boolean', defaultValue: false },
+  // Guest scheduling in the calendar. Both serve pages to people without an
+  // account, so they stay off until an admin turns them on.
+  meetingPollsEnabled: { envVar: 'MEETING_POLLS_ENABLED', type: 'boolean', defaultValue: false },
+  bookingPagesEnabled: { envVar: 'BOOKING_PAGES_ENABLED', type: 'boolean', defaultValue: false },
   logFormat: { envVar: 'LOG_FORMAT', type: 'enum', defaultValue: 'text', enumValues: ['text', 'json'] },
   logLevel: { envVar: 'LOG_LEVEL', type: 'enum', defaultValue: 'info', enumValues: ['error', 'warn', 'info', 'debug'] },
   // Error reporting to a Sentry-protocol tracker (Bugsink, GlitchTip,
@@ -562,7 +579,7 @@ export const CONFIG_ENV_MAP: Record<string, { envVar?: string; fileEnvVar?: stri
   // Fail-closed "no third-party traffic" mode (#903): every built-in outside
   // host in lib/outgoing-hosts.ts is off (telemetry, version check, the
   // built-in push relay, the official extension directory, the connector,
-  // sender favicons, MyMemory, maps links, WKD) and plugins that declare
+  // sender favicons, maps links, WKD) and plugins that declare
   // network access don't run. Instance-wide on purpose. An env "on" can't be
   // switched off in the admin panel (lib/admin/third-party-mode.ts).
   noThirdPartyTraffic: { envVar: 'NO_THIRD_PARTY_TRAFFIC', type: 'boolean', defaultValue: false },
@@ -575,6 +592,9 @@ export const CONFIG_ENV_MAP: Record<string, { envVar?: string; fileEnvVar?: stri
   // JMAP servers, mailboxes behind legacy-proxy, a filtering gateway. Exact
   // match, no wildcards. Empty = only the receiving Stalwart's (#1740).
   trustedAuthservIds: { envVar: 'TRUSTED_AUTHSERV_IDS', type: 'string', defaultValue: '' },
+  // Show the spam score and AI verdict from the headers Stalwart writes below
+  // its own Received line. Off: a user of the same server can forge them (#2260).
+  stalwartSpamHeaders: { envVar: 'STALWART_SPAM_HEADERS', type: 'boolean', defaultValue: false },
   // WOPI document editing (#425). `wopiClientUrl` is the editor's base URL
   // (Collabora Online / OnlyOffice / EuroOffice, ...); discovery is fetched
   // from `<url>/hosting/discovery` unless the URL already carries a path.

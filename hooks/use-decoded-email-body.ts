@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import type { Attachment as PostalMimeAttachment } from "postal-mime";
 import type { Email } from "@/lib/jmap/types";
 import type { IJMAPClient } from "@/lib/jmap/client-interface";
 import { parseTnef, isTnefAttachment, type TnefAttachment } from "@/lib/tnef";
 import { useQuietState } from "@/hooks/use-quiet-state";
+import { joinedBody } from "@/lib/email-body-selection";
+import { isHtmlBodyEffectivelyEmpty } from "@/lib/html-empty-body";
 import { debug } from "@/lib/debug";
 
 // Shared "nothing here" values for the per-message state. Every open resets
@@ -20,21 +22,6 @@ const NO_POSTAL_ATTACHMENTS: PostalMimeAttachment[] = [];
  */
 const MAX_INLINE_PARSE_BYTES = 5 * 1024 * 1024;
 const NO_TNEF_ATTACHMENTS: TnefAttachment[] = [];
-
-/**
- * Check if an HTML body string is effectively empty (just boilerplate/whitespace).
- * Outlook often generates HTML bodies with Word CSS + &nbsp; but no real text.
- */
-function isHtmlBodyEffectivelyEmpty(html: string): boolean {
-  const textContent = html
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&#160;/g, ' ')
-    .replace(/\s+/g, '')
-    .trim();
-  return textContent.length === 0;
-}
 
 /**
  * Bodies a message carries in an attachment, decoded in the browser: an
@@ -52,12 +39,12 @@ export function useDecodedEmailBody(
   // TNEF (winmail.dat) support
   const [tnefHtml, setTnefHtml] = useQuietState<string | null>(null);
   const [tnefText, setTnefText] = useQuietState<string | null>(null);
-  const [tnefAttachments, setTnefAttachments] = useState<TnefAttachment[]>(NO_TNEF_ATTACHMENTS);
+  const [tnefAttachments, setTnefAttachments] = useQuietState<TnefAttachment[]>(NO_TNEF_ATTACHMENTS);
 
   // Embedded message/rfc822 unwrapping (Outlook forward-as-attachment)
   const [embeddedEmailHtml, setEmbeddedEmailHtml] = useQuietState<string | null>(null);
   const [embeddedEmailText, setEmbeddedEmailText] = useQuietState<string | null>(null);
-  const [embeddedEmailAttachments, setEmbeddedEmailAttachments] = useState<PostalMimeAttachment[]>(NO_POSTAL_ATTACHMENTS);
+  const [embeddedEmailAttachments, setEmbeddedEmailAttachments] = useQuietState<PostalMimeAttachment[]>(NO_POSTAL_ATTACHMENTS);
 
   // What the decoding reads, as plain values: a keyword change (marking the
   // message read) replaces the email object, and must not fetch and parse
@@ -74,10 +61,12 @@ export function useDecodedEmailBody(
   const rfc822BlobId = rfc822Part?.blobId;
   const rfc822Name = rfc822Part?.name;
   const rfc822Size = rfc822Part?.size;
+  const joined = email ? joinedBody(email) : null;
   const htmlPartId = email?.htmlBody?.[0]?.partId;
-  const outerHtml = htmlPartId ? email?.bodyValues?.[htmlPartId]?.value?.trim() ?? '' : '';
+  const outerHtml = (joined ? joined.ownHtml : htmlPartId ? email?.bodyValues?.[htmlPartId]?.value ?? '' : '').trim();
   const textPartId = email?.textBody?.[0]?.partId;
-  const outerText = textPartId ? email?.bodyValues?.[textPartId]?.value?.trim() ?? '' : '';
+  const outerText = (joined ? joined.ownText : textPartId ? email?.bodyValues?.[textPartId]?.value ?? '' : '').trim();
+  const outerPicture = joined?.hasPicture ?? false;
 
   // Another message starts empty.
   useEffect(() => {
@@ -87,7 +76,7 @@ export function useDecodedEmailBody(
     setEmbeddedEmailHtml(null);
     setEmbeddedEmailText(null);
     setEmbeddedEmailAttachments(NO_POSTAL_ATTACHMENTS);
-  }, [email?.id, setTnefHtml, setTnefText, setEmbeddedEmailHtml, setEmbeddedEmailText]);
+  }, [email?.id, setTnefHtml, setTnefText, setTnefAttachments, setEmbeddedEmailHtml, setEmbeddedEmailText, setEmbeddedEmailAttachments]);
 
   // TNEF (winmail.dat) detection and processing
   useEffect(() => {
@@ -105,10 +94,8 @@ export function useDecodedEmailBody(
     // Check if the email already has a usable HTML body with real content
     // Outlook often forwards TNEF emails with an HTML body that's just Word
     // boilerplate (CSS + &nbsp;) - treat these as effectively empty.
-    const htmlValue = outerHtml;
-    let hasRealHtmlBody = !!htmlValue;
-    if (hasRealHtmlBody && htmlValue && isHtmlBodyEffectivelyEmpty(htmlValue)) {
-      hasRealHtmlBody = false;
+    const hasRealHtmlBody = !!outerHtml && !isHtmlBodyEffectivelyEmpty(outerHtml);
+    if (outerHtml && !hasRealHtmlBody) {
       debug.log('email', 'TNEF: Email HTML body is effectively empty (only boilerplate/whitespace), treating as no body');
     }
     if (hasRealHtmlBody) {
@@ -180,7 +167,7 @@ export function useDecodedEmailBody(
     processTnef();
 
     return () => { cancelled = true; };
-  }, [enabled, bodyLoaded, emailId, tnefBlobId, tnefName, tnefType, tnefSize, outerHtml, blobClient, blobAccountId, setTnefHtml, setTnefText]);
+  }, [enabled, bodyLoaded, emailId, tnefBlobId, tnefName, tnefType, tnefSize, outerHtml, blobClient, blobAccountId, setTnefHtml, setTnefText, setTnefAttachments]);
 
   // Embedded message/rfc822 unwrapping
   // When Outlook forwards an email as an attachment, the outer email body is
@@ -201,7 +188,7 @@ export function useDecodedEmailBody(
     const hasRealHtml = !!htmlValue && !isHtmlBodyEffectivelyEmpty(htmlValue);
     const hasRealText = !!textValue;
 
-    if (hasRealHtml || hasRealText) {
+    if (hasRealHtml || hasRealText || outerPicture) {
       debug.log('email', 'Embedded RFC822: Outer email has real body content, not unwrapping');
       return;
     }
@@ -253,7 +240,7 @@ export function useDecodedEmailBody(
     unwrapEmbedded();
 
     return () => { cancelled = true; };
-  }, [enabled, bodyLoaded, rfc822BlobId, rfc822Name, rfc822Size, outerHtml, outerText, blobClient, blobAccountId, setEmbeddedEmailHtml, setEmbeddedEmailText]);
+  }, [enabled, bodyLoaded, rfc822BlobId, rfc822Name, rfc822Size, outerHtml, outerText, outerPicture, blobClient, blobAccountId, setEmbeddedEmailHtml, setEmbeddedEmailText, setEmbeddedEmailAttachments]);
 
   return {
     tnefHtml,

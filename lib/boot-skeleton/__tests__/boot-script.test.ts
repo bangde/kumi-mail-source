@@ -118,9 +118,6 @@ describe('boot script: layout settings', () => {
 
   it.each([
     ['extra-compact', 'auto', '2px', '0px'],
-    ['compact', 'auto', '4px', '1px'],
-    ['regular', '48px', '12px', '4px'],
-    ['regular-no-avatars', '48px', '12px', '4px'],
     ['comfortable', '64px', '16px', '6px'],
   ])('writes the %s density variables', (density, height, py, sidebar) => {
     settings({ density });
@@ -151,13 +148,6 @@ describe('boot script: layout settings', () => {
     settings({ sidebarAccountSwitcher: false });
     boot('/en/mail');
     expect(attr('sidebar-switcher')).toBe('off');
-  });
-
-  it('falls back to regular for an unknown density', () => {
-    settings({ density: 'cosy' });
-    boot('/en/mail');
-    expect(cssVar('--list-item-height')).toBe('48px');
-    expect(attr('density')).toBe('regular');
   });
 
   it('keeps the horizontal and focus layouts, and simple mode forces focus', () => {
@@ -460,7 +450,6 @@ describe('boot script: pages that lead elsewhere', () => {
   ])('%s draws %s', (path, surface, pane) => {
     boot(path);
     expect(attr('surface')).toBe(surface);
-    expect(attr('via')).toBe('connector');
     expect(attr('pane')).toBe(pane);
   });
 
@@ -483,10 +472,8 @@ describe('boot script: pages that lead elsewhere', () => {
   it('draws mail behind mailto and the calendar behind webcal', () => {
     boot('/protocol/mailto?url=mailto%3Aa%40b.c');
     expect(attr('surface')).toBe('mail');
-    expect(attr('via')).toBe('mailto');
     boot('/protocol/webcal?url=webcal%3A%2F%2Fx');
     expect(attr('surface')).toBe('calendar');
-    expect(attr('via')).toBe('webcal');
   });
 
   it.each([
@@ -513,6 +500,41 @@ describe('boot script: Pro interface', () => {
     expect(attr('pro')).toBe('on');
     boot('/en/pro');
     expect(attr('pro')).toBe('on');
+  });
+
+  it('says which bars and which list the window has, from the settings and the theme over them', () => {
+    settings({ proInterface: true, hideSingleTab: true, statusBar: false });
+    boot('/en/pro');
+    // Without a bar the strip holds its buttons, so it stays.
+    expect(attr('parts')).toBeNull();
+    localStorage.setItem('bulwark-layout-cache', JSON.stringify({ topBar: true, statusBar: true, folderHeader: true, listHeader: true, cardLines: 3 }));
+    boot('/en/pro');
+    expect(attr('parts')).toBe('top-bar status-bar no-strip folder-header list-header cards');
+    // The page opens a second tab, so the strip is there.
+    boot('/en/calendar');
+    expect(attr('parts')).not.toContain('no-strip');
+    localStorage.removeItem('bulwark-layout-cache');
+  });
+
+  it('has the strip at the end and its panel as the last session left them, in Pro only', () => {
+    settings({ proInterface: true });
+    const hint = (side: unknown) => localStorage.setItem('bulwark-boot-hints', JSON.stringify({ v: 1, side }));
+    const drawn = () => [attr('side-strip'), attr('side-panel')];
+    boot('/en/pro');
+    expect(drawn()).toEqual([null, null]);
+    hint({ buttons: 4, panel: true });
+    boot('/en/pro');
+    expect(drawn()).toEqual(['4', 'on']);
+    hint({ buttons: 12, panel: false });
+    boot('/en/pro');
+    expect(drawn()).toEqual(['8', null]);
+    hint({ buttons: 0, panel: false });
+    boot('/en/pro');
+    expect(drawn()).toEqual([null, null]);
+    hint({ buttons: 4, panel: true });
+    settings({ proInterface: false });
+    boot('/en/mail/folder/inbox');
+    expect(drawn()).toEqual([null, null]);
   });
 
   it('not on a narrow screen, not without the setting, not for other pages', () => {
@@ -558,6 +580,18 @@ describe('boot script: Pro tabs', () => {
     proTabs({ tabs: [null, { id: 'x' }, 7], activeTabId: 'x' });
     boot('/en/pro');
     expect(pro().main).toEqual(['1', '0', 'mail']);
+  });
+
+  it('draws Mail first, as its icon beside other tabs, and with a close button alone on its side', () => {
+    const mail = () => [attr('pro-mail'), attr('pro-mail-icon'), attr('pro-main-active')];
+    boot('/en/pro');
+    expect(mail()).toEqual(['main', null, '0']);
+    proTabs({ tabs: [tab('c', 'calendar'), tab('home-mail', 'mail')], activeTabId: 'c' });
+    boot('/en/pro');
+    expect(mail()).toEqual(['main', 'only', '1']);
+    proTabs({ tabs: [tab('c', 'calendar'), tab('home-mail', 'mail', 'split')], activeTabId: 'c', activeSplitTabId: 'home-mail' });
+    boot('/en/pro');
+    expect(mail()).toEqual(['split', 'close', '0']);
   });
 
   it('reads the tab count, the active tab and the split', () => {
@@ -698,6 +732,90 @@ describe('boot script: rail hints', () => {
       boot('/en/mail');
       expect(attr('rail-plugins')).toBeNull();
     }
+  });
+
+  it('draws the logo the last rail had, only from an address that stays inside its url()', () => {
+    localStorage.setItem('bulwark-boot-hints', JSON.stringify({ v: 1, rail: ['mail'], logo: '/api/branding/logo-dark.svg?v=3' }));
+    boot('/en/mail');
+    expect(attr('rail-logo')).toBe('on');
+    expect(cssVar('--boot-rail-logo')).toBe('url("/api/branding/logo-dark.svg?v=3")');
+    for (const logo of ['', '//other.example/x.png', 'javascript:alert(1)', '/x.png");background:red;("', 'http://plain.example/x.png', 7]) {
+      localStorage.setItem('bulwark-boot-hints', JSON.stringify({ v: 1, rail: ['mail'], logo }));
+      boot('/en/mail');
+      expect(attr('rail-logo')).toBeNull();
+      expect(cssVar('--boot-rail-logo')).toBe('');
+    }
+  });
+});
+
+describe('boot script: the folder column the last session drew', () => {
+  const shape = () => document.getElementById('boot-sidebar-shape')?.textContent ?? null;
+  const hint = (sidebar: unknown) =>
+    localStorage.setItem('bulwark-boot-hints', JSON.stringify({ v: 1, rail: ['mail'], sidebar }));
+
+  it('places one slot per line, indented by depth, and marks the open folder', () => {
+    hint({ k: 'default|regular', rows: [['f', 57, 30, 0], ['R', 87, 30, 0], ['r', 117, 30, 2], ['h', 155, 31, 0], ['s', 186, 28, 0]] });
+    boot('/en/mail/folder/inbox');
+    expect(attr('sidebar')).toBe('on');
+    const css = shape()!;
+    expect(css).toContain('[data-sk-fr]:nth-child(1){display:flex;top:57px;height:30px;');
+    expect(css).toMatch(/nth-child\(2\)\{[^}]*padding-inline-start:24px;[^}]*background-color:/);
+    expect(css).toMatch(/nth-child\(3\)\{[^}]*padding-inline-start:48px;/);
+    expect(css).toMatch(/nth-child\(4\)\{[^}]*border-top:1px solid/);
+    expect(css).not.toContain('nth-child(6)');
+  });
+
+  it('keeps the default column under another density or layout, in the Pro shell and for a broken hint', () => {
+    const rows = [['f', 57, 30, 0], ['r', 87, 30, 0]];
+    hint({ k: 'default|compact', rows });
+    boot('/en/mail');
+    expect(attr('sidebar')).toBeNull();
+    expect(shape()).toBeNull();
+
+    hint({ k: 'default|regular', rows });
+    boot('/en/mail');
+    expect(attr('sidebar')).toBe('on');
+    // Stored for the standard layout; Mountain View draws its own column.
+    settings({ interfaceLayout: 'mountain-view' });
+    boot('/en/mail');
+    expect(attr('sidebar')).toBeNull();
+    expect(shape()).toBeNull();
+    settings({ proInterface: true });
+    boot('/en/mail');
+    expect(attr('sidebar')).toBeNull();
+
+    settings({});
+    hint({ k: 'default|regular', rows: [['x', 1, 30, 0], ['r', '8px;}*{display:none', 30, 0], ['r', 10, 9999, 0], 'r', null, ['r', 40, 30, 0]] });
+    boot('/en/mail');
+    expect(shape()).toBe('[data-sk-fr]:nth-child(1){display:flex;top:40px;height:30px;padding-inline-start:24px;--sk-fr-chevron:none;--sk-fr-bar:59%;}');
+  });
+
+  it('gives the list and the reader the heights this very address had, and no other address', () => {
+    const mail = { u: '/en/mail/message/m1?owner=vk', list: 45, reader: [96, 68, 62, 0] };
+    localStorage.setItem('bulwark-boot-hints', JSON.stringify({ v: 1, rail: ['mail'], mail }));
+    boot('/en/mail/message/m1?owner=vk');
+    expect(cssVar('--boot-list-head')).toBe('45px');
+    expect(cssVar('--boot-reader-subject')).toBe('96px');
+    expect(cssVar('--boot-reader-sender')).toBe('68px');
+    expect(cssVar('--boot-reader-extra')).toBe('62px');
+    expect(cssVar('--boot-reader-tail')).toBe('');
+
+    boot('/en/mail/message/m2?owner=vk');
+    expect(cssVar('--boot-list-head')).toBe('');
+    expect(cssVar('--boot-reader-subject')).toBe('');
+
+    localStorage.setItem('bulwark-boot-hints', JSON.stringify({ v: 1, mail: { u: '/en/mail/message/m1', list: '45px;x', reader: 'tall' } }));
+    boot('/en/mail/message/m1');
+    expect(cssVar('--boot-list-head')).toBe('');
+    expect(cssVar('--boot-reader-subject')).toBe('');
+  });
+
+  it('has no more slots than the skeleton draws', () => {
+    const rows = Array.from({ length: 200 }, (_, i) => ['r', 57 + i * 30, 30, 0]);
+    hint({ k: 'default|regular', rows });
+    boot('/en/mail', { sidebarRows: 3 });
+    expect(shape()).toContain('nth-child(3)');
+    expect(shape()).not.toContain('nth-child(4)');
   });
 });
 

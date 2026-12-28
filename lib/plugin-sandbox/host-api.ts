@@ -6,7 +6,7 @@
 
 import type { InstalledPlugin, Permission } from '../plugin-types';
 import type { ApiCallContext, ApiMethods } from './api-method';
-import { pluginHasPermission } from './permissions';
+import { needPermission } from './permissions';
 import { ASSISTANT_METHOD_TABLES } from './assistant';
 import { ACCOUNT_METHODS } from './host-api-account';
 import { APP_METHODS } from './host-api-app';
@@ -18,6 +18,7 @@ import { CONFIG_METHODS } from './host-api-config';
 import { CONTACT_METHODS } from './host-api-contacts';
 import { CRYPTO_METHODS } from './host-api-crypto';
 import { FORWARD_METHODS } from './host-api-forward';
+import { withinRate } from './host-api-input';
 import { KEYSTORE_METHODS } from './host-api-keystore';
 import { KEYWORD_METHODS } from './host-api-keywords';
 import { MAIL_METHODS } from './host-api-mail';
@@ -27,13 +28,17 @@ import { RAW_MAIL_METHODS } from './host-api-raw-mail';
 import { SETTINGS_METHODS } from './host-api-settings';
 import { SIEVE_METHODS } from './host-api-sieve';
 import { STORAGE_METHODS } from './host-api-storage';
+import { TRANSLATE_METHODS } from './host-api-translate';
 import { UI_METHODS } from './host-api-ui';
+import { SURFACE_METHODS } from './host-api-surfaces';
 
 /** Every area's table. No method is in more than one (plugin-api-method-list.test.ts). */
 export const API_AREAS: readonly ApiMethods[] = [
   STORAGE_METHODS,
   UI_METHODS,
+  SURFACE_METHODS,
   NETWORK_METHODS,
+  TRANSLATE_METHODS,
   RAW_MAIL_METHODS,
   KEYWORD_METHODS,
   MESSAGE_LIST_METHODS,
@@ -83,8 +88,9 @@ export async function dispatchApiCall(
   }
   if (!spec) throw new Error(`Unknown API method "${method}"`);
   // Permission gate
-  if (spec.permission !== null && !pluginHasPermission(plugin, spec.permission)) {
-    throw new Error(`Plugin "${plugin.id}" lacks permission "${spec.permission}"`);
+  if (spec.permission !== null) needPermission(plugin, spec.permission);
+  if (spec.rate && !withinRate(spec.rate.kind, plugin.id, spec.rate.max, spec.rate.windowMs)) {
+    throw new Error(`${method}: too many calls, try again in ${spec.rate.windowMs ? 'a few minutes' : 'a minute'}`);
   }
   return spec.run(plugin, args, opts);
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, DragEvent } from "react";
 import { canDragNativeFiles, copyFilesToClipboard, startNativeFileDrag } from "@/lib/desktop/file-drag";
 import { ATTACHMENT_DRAG_MIME } from "@/lib/attachment-drag-payload";
+import { activeLogin, markDrag } from "@/lib/drag-origin";
 
 // Chromium ships the `DownloadURL` DataTransfer entry, which the OS reads on
 // drop to materialize a real file. Firefox and Safari ignore it. A blob-backed
@@ -32,6 +33,15 @@ function detectDragOutSupport(): boolean {
   if (/^((?!chrome|android).)*safari/i.test(ua)) return false;
   return /Chrome|Chromium|Edg\//.test(ua);
 }
+
+/**
+ * The most the pointer merely passing over a row or tile downloads ahead of a
+ * drag. Prefetching on hover is what lets a drag hand the OS a ready file, but
+ * it runs for everything the pointer crosses: a 50 MB message was fetched whole
+ * each time the mouse went over its row on the way to another one. Past this
+ * size the bytes wait for the drag itself, which starts them for the next try.
+ */
+export const HOVER_PREFETCH_MAX_BYTES = 5 * 1024 * 1024;
 
 export interface AttachmentDragSource {
   name: string;
@@ -70,13 +80,16 @@ export function useAttachmentDrag(
   const ownedRef = useRef<boolean>(false);
   const inFlightRef = useRef<Promise<string | null> | null>(null);
   const blobRef = useRef<Blob | null>(null);
+  const goneRef = useRef(false);
   const nativeDrag = canDragNativeFiles() && !!source.getBlob;
   // A token works in every browser; `DownloadURL` only where the OS reads it.
   const downloadUrlSupported = nativeDrag || isDragOutSupported();
   const canStartDrag = enabled && (downloadUrlSupported || !!source.blobId);
 
   useEffect(() => {
+    goneRef.current = false;
     return () => {
+      goneRef.current = true;
       if (urlRef.current && ownedRef.current) {
         URL.revokeObjectURL(urlRef.current);
       }
@@ -106,6 +119,10 @@ export function useAttachmentDrag(
     inFlightRef.current = source
       .getBlobUrl()
       .then((url) => {
+        if (url && goneRef.current) {
+          URL.revokeObjectURL(url);
+          return null;
+        }
         if (url && !urlRef.current) {
           urlRef.current = url;
           // Mark as owned so we revoke on unmount. Callers that hand back a
@@ -120,6 +137,12 @@ export function useAttachmentDrag(
         inFlightRef.current = null;
       });
   }, [enabled, downloadUrlSupported, source, nativeDrag]);
+
+  // The pointer crossing a tile is no sign of a drag: a large file waits for one.
+  const prefetchOnHover = useCallback(() => {
+    if ((source.size ?? 0) > HOVER_PREFETCH_MAX_BYTES) return;
+    prefetch();
+  }, [source.size, prefetch]);
 
   const handleDragStart = useCallback(
     (e: DragEvent<HTMLDivElement>) => {
@@ -142,6 +165,7 @@ export function useAttachmentDrag(
         : null;
       if (token) {
         e.dataTransfer.setData(ATTACHMENT_DRAG_MIME, token);
+        markDrag(e.dataTransfer, source.sourceAccountId ?? activeLogin());
         e.dataTransfer.effectAllowed = "copyMove";
       }
 
@@ -193,7 +217,7 @@ export function useAttachmentDrag(
 
   return {
     draggable: true,
-    onPointerEnter: prefetch,
+    onPointerEnter: prefetchOnHover,
     onDragStart: handleDragStart,
     onDragEnd: handleDragEnd,
     ...(nativeDrag ? { onCopyAsFile: copyAsFile } : {}),

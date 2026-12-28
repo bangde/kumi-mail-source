@@ -16,6 +16,7 @@ import type { AiSettings } from '@/lib/kumi/assistant/settings';
 import { useAdminUnsavedChanges } from '@/stores/admin-unsaved-store';
 import { CheckUser, Companies } from './companies';
 import { Compare } from './compare';
+import { countryName } from './countries';
 import { ProviderCard } from './provider-card';
 import type { AiView } from './types';
 
@@ -26,6 +27,7 @@ async function call<T>(method: 'GET' | 'PUT' | 'POST', body?: unknown): Promise<
     ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
   });
   const data = await response.json().catch(() => null) as (T & { error?: string }) | null;
+  if (response.status === 401) throw new Error('Your admin sign-in has run out, so nothing was saved or tested. Reload the page and sign in again.');
   if (!response.ok || !data) throw new Error(data?.error ?? 'The server did not answer.');
   return data;
 }
@@ -97,7 +99,16 @@ export function AiProvidersPage() {
     });
     feedback({ type: 'success', text: 'Put first. Save to use it.' });
   };
-  const used = settings.order.filter((id) => settings.providers[id].inUse);
+  /** A test counts as a request, so the counters are read again after it. Edits stay. */
+  const askAndCount = async <T,>(body: Record<string, unknown>): Promise<T> => {
+    try {
+      return await ask<T>(body);
+    } finally {
+      if (body.action === 'try') void call<AiView>('GET').then(({ usage }) => setView((now) => (now ? { ...now, usage } : now)), () => {});
+    }
+  };
+  // Without a key it is skipped, so it is neither the main one nor a backup.
+  const used = settings.order.filter((id) => settings.providers[id].inUse && view.keys[id].ready);
 
   return (
     <div>
@@ -105,10 +116,10 @@ export function AiProvidersPage() {
       <div className="space-y-10">
         <SettingsSection id="switch" title={nav.section('ai-providers', 'switch')}>
           <SettingItem
-            label="AI assistant for users"
+            label="Janet, the AI helper, for users"
             description={view.lockedOff
-              ? 'Locked off by KUMI_ASSISTANT_AI on the server. You can still test and compare here.'
-              : `Off hides the AI card for everyone; you can still test and compare here. Each user has ${view.userLimit} requests a day.`}
+              ? 'Locked off on the server for now, so no email goes to an AI. You can still test and compare here. (The lock is KUMI_ASSISTANT_AI in the server\'s settings.)'
+              : `Off means she reads nothing and her card says that she is not switched on; you can still test and compare here. Each user has ${view.userLimit} requests a day.`}
           >
             <ToggleSwitch checked={settings.on && !view.lockedOff} disabled={view.lockedOff} onChange={(on) => change({ on })} />
           </SettingItem>
@@ -135,7 +146,7 @@ export function AiProvidersPage() {
                 onChange={(value) => change({ providers: { ...settings.providers, [id]: { ...settings.providers[id], ...value } } })}
                 onMove={(by) => move(id, by)}
                 onKey={onKey}
-                ask={ask}
+                ask={askAndCount}
               />
             ))}
           </div>
@@ -146,7 +157,7 @@ export function AiProvidersPage() {
           title={nav.section('ai-providers', 'compare')}
           description="Send the same email to several providers and see their answers, speed and cost side by side."
         >
-          <Compare view={view} order={settings.order} dirty={dirty} ask={ask} onMain={makeMain} />
+          <Compare view={view} order={settings.order} dirty={dirty} ask={askAndCount} onMain={makeMain} />
         </SettingsSection>
 
         <SettingsSection
@@ -160,7 +171,7 @@ export function AiProvidersPage() {
         <SettingsSection id="location" title={nav.section('ai-providers', 'location')}>
           <SettingItem
             label="Also check where the user is"
-            description={`Skips providers that may not be used in the user's current country, so the next allowed one answers. It needs Cloudflare in front of the app. ${view.country ? `Cloudflare puts you in ${view.country}.` : 'No location reached the server for you, so with this on only a local model would answer you.'}`}
+            description={`Skips providers that may not be used in the user's current country, so the next allowed one answers. It needs Cloudflare in front of the app. ${view.country ? `Cloudflare puts you in ${countryName(view.country)}.` : 'No location reached the server for you, so with this on only a local model would answer you.'}`}
           >
             <ToggleSwitch checked={settings.checkLocation} onChange={(checkLocation) => change({ checkLocation })} />
           </SettingItem>

@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useLocale } from "next-intl";
 import { ChevronDown } from "@/components/icons";
 import { LoginLanguagePicker } from "@/components/auth/login-language-picker";
+import { useKumiPolicyT } from "@/components/kumi/strings";
 import { useConfig } from "@/hooks/use-config";
 import { withBasePath } from "@/lib/browser-navigation";
 import "./kumi-login.css";
@@ -28,6 +29,7 @@ const STRINGS = {
     help: "Help",
     privacy: "Privacy",
     terms: "Terms",
+    family: "Kumi Mail is part of the Kumi family, by S.J Consulting Group Asia Company Limited.",
     tag: "Kumi Mail",
   },
   th: {
@@ -42,6 +44,7 @@ const STRINGS = {
     help: "ช่วยเหลือ",
     privacy: "ความเป็นส่วนตัว",
     terms: "ข้อกำหนด",
+    family: "Kumi Mail เป็นส่วนหนึ่งของผลิตภัณฑ์ในกลุ่ม Kumi โดย S.J Consulting Group Asia Company Limited",
     tag: "Kumi Mail",
   },
 } as const;
@@ -107,14 +110,16 @@ export function KumiLoginHeader({ step, username, onBack, heading }: { step: Kum
   );
 }
 
-/** Under the card: the language on the left, the links on the right. */
+/** Under the card: the language on the left, the links on the right, and the family line below them. */
 export function KumiLoginFooter() {
   const k = useKumiT();
-  const { helpUrl, loginPrivacyPolicyUrl, loginImprintUrl, loginWebsiteUrl } = useConfig();
+  const p = useKumiPolicyT();
+  const { helpUrl, loginPrivacyPolicyUrl, loginImprintUrl, programPoliciesUrl, loginWebsiteUrl } = useConfig();
   const links: Array<[string, string | undefined]> = [
     [k("help"), helpUrl],
     [k("privacy"), loginPrivacyPolicyUrl],
     [k("terms"), loginImprintUrl],
+    [p("policies"), programPoliciesUrl],
     [loginWebsiteUrl ? new URL(loginWebsiteUrl).host.replace(/^www\./, "") : "", loginWebsiteUrl],
   ];
   return (
@@ -125,6 +130,7 @@ export function KumiLoginFooter() {
           <a key={href} href={href} target="_blank" rel="noopener noreferrer">{label}</a>
         ))}
       </nav>
+      <p className="kumi-login-family">{k("family")}</p>
     </div>
   );
 }

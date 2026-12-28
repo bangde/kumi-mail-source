@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { PenSquare } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { useFolderHeaderShown } from "@/hooks/use-folder-header-shown";
 import { cn } from "@/lib/cn";
 
 export type FloatingComposeKind = "phone" | "pane";
@@ -24,6 +25,9 @@ export function floatingComposeShown(o: {
 /** Compose over the bottom end corner of the message list. */
 export function FloatingComposeButton({ kind, onCompose }: { kind: FloatingComposeKind; onCompose: () => void }) {
   const t = useTranslations();
+  // The folder pane's bar has New message already.
+  const folderHeaderShown = useFolderHeaderShown();
+  if (kind === "pane" && folderHeaderShown) return null;
   return (
     <Button
       onClick={onCompose}
@@ -37,6 +41,8 @@ export function FloatingComposeButton({ kind, onCompose }: { kind: FloatingCompo
       title={t("sidebar.compose_hint")}
       data-tour="compose-button"
       data-floating-compose={kind}
+      // Toasts go above it (lib/toast-placement), never over it.
+      data-toast-avoid="bottom"
     >
       <PenSquare className={kind === "phone" ? "h-6 w-6" : "h-5 w-5"} />
       {kind === "phone" && <span className="text-sm font-medium">{t("sidebar.compose")}</span>}

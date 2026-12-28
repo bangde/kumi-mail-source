@@ -5,9 +5,10 @@ import { SidebarSectionHeader, subtreeHas, subtreeUnread } from "@/components/la
 import { compactSharedMailbox } from "@/lib/compact-shared-mailbox";
 import { renderScheduledRow, type ScheduledRowProps } from "./scheduled-row";
 import { MailboxTreeRows } from "@/components/layout/sidebar/mailbox-tree";
+import { newRootFolderField, type FolderNaming } from "@/components/layout/sidebar/folder-naming";
 import { SharedAccountTags } from "@/components/layout/sidebar/tags";
-import { SidebarRow, getIconClass } from "@/components/layout/sidebar/sidebar-row";
-import { User } from "@/components/icons";
+import { SidebarRow } from "@/components/layout/sidebar/sidebar-row";
+import { SharedAccountAvatar } from "@/components/layout/sidebar/shared-account-avatar";
 import { type useTranslations } from "next-intl";
 
 export interface SharedSectionProps {
@@ -18,6 +19,7 @@ export interface SharedSectionProps {
   expandedFolders: Set<string>;
   expandedSharedAccounts: Set<string>;
   expandedTags: Set<string>;
+  folderNaming: FolderNaming | null;
   handleCompactSharedContextMenu: (e: React.MouseEvent<Element, MouseEvent>, node: MailboxNode, inboxId: string, accountId: string | undefined, inboxHasSubfolders: boolean) => void;
   handleSharedAccountContextMenu: (e: React.MouseEvent<Element, MouseEvent>, accountId: string) => void;
   isCollapsed: boolean;
@@ -45,7 +47,7 @@ export interface SharedSectionProps {
 export function renderSharedSection(
   {
     activeAccountId, colorfulSidebarIcons, compactSharedMailboxes, endSharedAccountDrag, expandedFolders,
-    expandedSharedAccounts, expandedTags, handleCompactSharedContextMenu, handleSharedAccountContextMenu,
+    expandedSharedAccounts, expandedTags, folderNaming, handleCompactSharedContextMenu, handleSharedAccountContextMenu,
     isCollapsed, isServerScheduledNode, onTagSelect, scheduledRows, scheduledTotalByAccount, selectedKeyword,
     selectedKeywordAccountId, setRailOpen, sharedAccountDropTarget, sharedAccountMenuId,
     startSharedAccountDrag, t, toggleSharedAccount, treeHandlers,
@@ -129,6 +131,7 @@ export function renderSharedSection(
                     onRowDragStart={reorderId ? (e) => startSharedAccountDrag(e, reorderId) : undefined}
                     onRowDragEnd={reorderId ? endSharedAccountDrag : undefined}
                   />
+                  {active && menuAccountId && !isCollapsed && newRootFolderField(folderNaming, menuAccountId, 1)}
                   {compactExpanded && !hasDrafts && scheduledRow()}
                   {active && compactExpanded && menuAccountId && activeAccountId && (
                     <SharedAccountTags
@@ -153,7 +156,9 @@ export function renderSharedSection(
               return (
                 <SidebarRow
                   key={account.id}
-                  icon={<User className={getIconClass(selectedHere, false, false)} />}
+                  icon={
+<SharedAccountAvatar accountId={sharedAccount.accountId} name={account.name} title={null} />
+                  }
                   label={account.name}
                   isSelected={selectedHere}
                   unread={subtreeUnread(account)}
@@ -178,7 +183,9 @@ export function renderSharedSection(
                   onDragHoverOpen={() => toggleSharedAccount(account.id)}
                   isCollapsed={isCollapsed}
                   sub
-                  icon={<User className="w-3.5 h-3.5 text-muted-foreground" />}
+                  icon={
+<SharedAccountAvatar accountId={sharedAccount.accountId} name={account.name} />
+                  }
                   testId="section-shared-account"
                   railKey={account.id}
                   onContextMenu={active && menuAccountId
@@ -192,6 +199,7 @@ export function renderSharedSection(
                 />
                 {accountExpanded && !isCollapsed && (
                   <>
+                    {active && menuAccountId && newRootFolderField(folderNaming, menuAccountId)}
                     <MailboxTreeRows
                       nodes={account.children}
                       selectedMailbox={selected}

@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LogsPage } from '../_pages/logs';
 
+// Admin texts come from the catalog (admin.*): render them in English.
+vi.mock('next-intl', async () => (await import('@/lib/__tests__/helpers/next-intl')).english());
+
 const { request, save, feedback } = vi.hoisted(() => ({ request: vi.fn(), save: vi.fn(), feedback: vi.fn() }));
 vi.mock('@/lib/browser-navigation', () => ({ apiFetch: request, getPathPrefix: () => '', withBasePath: (p: string) => p }));
 vi.mock('@/lib/download-guard', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/download-guard')>(), saveBlobAs: save }));
@@ -51,6 +54,13 @@ describe('audit log', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
     await waitFor(() => expect(feedback).toHaveBeenCalledWith({ type: 'error', text: 'Narrow the filters' }));
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('offers every device action in the action filter', async () => {
+    render(<LogsPage />);
+    await screen.findByText('wrong account');
+    const options = [...(screen.getByLabelText('Filter by action') as HTMLSelectElement).options].map((o) => o.value);
+    expect(options).toEqual(expect.arrayContaining(['device.wipe.request', 'device.wipe.confirm', 'device.wipe.cancel', 'device.forget']));
   });
 
   it('cancels the old request and disables downloads while dates are reversed', async () => {

@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { isIntranetHostName } from '@/lib/security/url-guard';
 import { logger } from '@/lib/logger';
-import type { ProviderId } from './catalog';
+import { PROVIDERS, type ProviderId } from './catalog';
 import { ClaudeProvider } from './claude-provider';
 import { hasClaudeSignIn } from './claude-sign-in';
 import { GeminiProvider, listGeminiModels } from './gemini-provider';
@@ -75,7 +75,7 @@ export function makeProvider(settings: Settings, id: ProviderId): AiProvider {
 /** The models the key can use; null when the provider has no list. */
 export async function listModels(settings: Settings, id: ProviderId, signal?: AbortSignal): Promise<string[] | null> {
   const apiKey = keyOf(settings, id);
-  if (id === 'gemini-cloud') return null;
+  if (PROVIDERS[id].noList) return null;
   if (id === 'gemini') return listGeminiModels({ baseUrl: baseOf(id), apiKey }, signal);
   if (id !== 'claude') return listOpenAiModels({ baseUrl: id === 'local' ? settings.providers.local.baseUrl : baseOf(id), apiKey }, signal);
   const client = apiKey ? new Anthropic({ apiKey, authToken: null }) : new Anthropic();

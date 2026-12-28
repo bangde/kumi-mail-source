@@ -1,6 +1,6 @@
 # Kumi Mail changes on top of Bulwark
 
-Base: Bulwark Webmail **1.23.0** (`upstream` = github.com/bulwarkmail/webmail). Branch `kumi`.
+Base: Bulwark Webmail **1.26.1** (`upstream` = github.com/bulwarkmail/webmail). Branch `kumi`.
 Rule: prefer configuration, theme and plugin over core edits. Every core file touched is listed below, so upstream upgrades can be merged with a short checklist.
 
 Bulwark is AGPL-3.0. When this runs for other people, set `SOURCE_CODE_URL` to this repository at the deployed commit (Settings > About links to it).
@@ -61,6 +61,7 @@ Screenshots: `dev/start-mock.sh`, then `node dev/shots-layout.mjs` (writes `scre
 
 ## Kumi Assistant (plugin, panel beside the open message)
 
+- People see her as **Janet** since plugin 1.2.0, with the same face as in KCC (`src/janet.tsx`; `src/janet-looks.ts` is a copy of KCC's, change it there first). Her look follows the person's time zone. The id stays `kumi-assistant`. While the AI is off, her card says that she is not switched on yet. The new words on the admin page come with the next image.
 - `kumi/plugins/kumi-assistant/`: the plugin (slot `email-detail-sidebar`, sandboxed, English and Thai). `node dev/build-plugin.mjs` packs the ZIP for Admin > Plugins. Plugins must be switched on in the admin policy (`pluginsEnabled`).
 - AI card: summarise, draft a reply (opens the composer, never sends), spot a meeting (creates the event only after "Add to calendar", no invitations). Nothing goes to the AI before a button is pressed.
 - Twenty card: who the sender is, open opportunities, latest notes; adds a person (and company) only on "Save to Twenty".
@@ -80,6 +81,29 @@ Screenshots: `dev/start-mock.sh`, then `node dev/shots-layout.mjs` (writes `scre
 - The country rules only take providers away. A company's countries and, with the location check on, the user's country (Cloudflare's `cf-ipcountry`) must all be on the provider's list. The location can be trusted only when the app is reachable through Cloudflare alone.
 - Local model: any server that speaks OpenAI's Chat Completions (Ollama, LM Studio, vLLM).
 - Only Claude has been tried with a real key (before this page). The others were tested against stand-ins. The request format for Gemini on Google Cloud comes from a third-party source.
+
+## Merge of Bulwark 1.26.1 (from 1.23.0)
+
+What needed more than keeping both sides, to look at again on the next merge:
+- `lib/plugin-sandbox/host-api-network.ts`: since 1.26.0 a plugin may post to none of the webmail's own routes but the translation one. `kumi-assistant` is on the list of open routes, or the Janet panel gets no answer. The route checks origin, user, company rules and daily limit itself.
+- `components/kumi/kumi-top-bar.tsx`: `lib/leave-guard.ts` is gone (forms ask by themselves), so the links simply go. Icons by name come from `components/icons/use-named-icon`.
+- `components/auth/login-frame.tsx`: Bulwark dropped `className`; Kumi's sign-in card needs it back.
+- `lib/admin/outgoing-hosts-registry.ts`: entries have no `lite` field any more.
+- `kumi/messages/en.json`: the admin log takes its words from the catalogue, so the three `kumi-ai.*` actions have theirs under `admin.logs`.
+- `components/kumi/kumi-shell.css`: the "wide" mail layout is a grid now; the message card's margins there have their own rule.
+- Known, not from the merge: `/dav/` is not passed on to Stalwart by our proxy, so `/api/webdav` answers 404. It only marks new calendars as "events only" for phone apps; the calendar itself uses JMAP.
+- `lib/__tests__/sw-offline-shell.test.ts` (#1626) also fails on Bulwark's untouched 1.26.1 here; `csv-import.test.ts` needs a newer Node than 24.11 (passes on the image's Node 26).
+- Bulwark's setting `interfaceLayout` has a third choice, "Tabs" (`/pro`). It brings its own frame, not Kumi's.
+- Translating in plugins needs an own LibreTranslate since 1.24.0; we have none, so it stays off.
+
+## Language in the account menu, and the footer
+
+- Account menu (the picture or name): "Language" unfolds the list of languages in the menu. Same setting as Settings > General. `components/kumi/kumi-account-menu.tsx`; `components/layout/account-switcher.tsx` only mounts it, and its menu now scrolls when it is taller than the window.
+- Under the mail page on a desktop: Help, Privacy, Terms, Program Policies, and "Powered by" with `LOGIN_COMPANY_NAME`, linked to `LOGIN_WEBSITE_URL`. `components/kumi/kumi-footer.tsx`, mounted in `components/mail/mail-app.tsx` below the row of panes. Not in Mountain View, where the language stays in Settings.
+- On a phone there is no footer: the links are in the account menu.
+- The sign-in page has the Program Policies link too.
+- The footer's words are in all of the app's languages (`strings.ts`, our own translations, not checked by native speakers). "Powered by" stays English.
+- New setting `programPoliciesUrl` (`PROGRAM_POLICIES_URL`, only in `.env`, not on the Branding page); empty hides the link. Core files: `lib/admin/types.ts`, `app/api/config/route.ts`, `hooks/use-config.ts`, `lib/lite-config.ts`, `lib/config-validation.ts`.
 
 ## Running locally
 - `dev/start.sh` (production build, real Stalwart through the local proxy, http://127.0.0.1:3080); `dev/start.sh --build` after code changes.

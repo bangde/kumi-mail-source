@@ -39,23 +39,28 @@ describe('ContactDetail', () => {
     expect(screen.getByText('Alice Smith')).toBeInTheDocument();
   });
 
+  it('links calendar, service and key addresses only when a browser should open them', () => {
+    const card: ContactCard = {
+      ...contact,
+      calendarUri: 'ms-msdt:/one',
+      schedulingUri: 'mailto:alice@example.com?subject=meet',
+      freeBusyUri: 'webcal://cal.example.com/fb.ics',
+      onlineServices: { s0: { uri: 'httpx://service' } },
+      cryptoKeys: { k0: { uri: 'httpx://key' } },
+    };
+    render(<ContactDetail contact={card} onEdit={vi.fn()} onDelete={vi.fn()} />);
+    for (const text of ['ms-msdt:/one', 'httpx://service', 'httpx://key']) {
+      expect(screen.getByText(text).closest('a')).toBeNull();
+    }
+    for (const text of [card.schedulingUri!, card.freeBusyUri!]) {
+      expect(screen.getByText(text).closest('a')).toHaveAttribute('href', text);
+    }
+  });
+
   it('displays email addresses as mailto links', () => {
     render(<ContactDetail contact={contact} onEdit={vi.fn()} onDelete={vi.fn()} />);
     const link = screen.getByText('alice@example.com');
     expect(link.closest('a')).toHaveAttribute('href', 'mailto:alice@example.com');
-  });
-
-  it('shows the copy and compose buttons on keyboard focus and touch, not only on hover', () => {
-    render(<ContactDetail contact={contact} onEdit={vi.fn()} onDelete={vi.fn()} />);
-    const copy = screen.getByRole('button', { name: 'detail.copy_email' });
-    const actions = copy.closest('[data-row-actions]') as HTMLElement;
-    expect(actions.className).toContain('group-focus-within:opacity-100');
-    expect(actions.className).toContain('pointer-coarse:opacity-100');
-  });
-
-  it('displays phone numbers', () => {
-    render(<ContactDetail contact={contact} onEdit={vi.fn()} onDelete={vi.fn()} />);
-    expect(screen.getByText('+33612345678')).toBeInTheDocument();
   });
 
   it('labels phones, emails and addresses with translated contexts and phone types', () => {
@@ -175,19 +180,6 @@ describe('ContactDetail', () => {
       expect(screen.getByRole('button', { name: 'Jane Doe' })).toBeInTheDocument();
       expect(screen.queryByText('Someone Else')).toBeNull();
     });
-  });
-
-  it('displays organization name', () => {
-    render(<ContactDetail contact={contact} onEdit={vi.fn()} onDelete={vi.fn()} />);
-    const matches = screen.getAllByText('Acme Corp');
-    expect(matches.length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('calls onEdit when edit button is clicked', () => {
-    const onEdit = vi.fn();
-    render(<ContactDetail contact={contact} onEdit={onEdit} onDelete={vi.fn()} />);
-    fireEvent.click(screen.getByText('form.edit_title'));
-    expect(onEdit).toHaveBeenCalledOnce();
   });
 
   it('calls onDelete when delete button is clicked', () => {

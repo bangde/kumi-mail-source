@@ -28,20 +28,10 @@ vi.mock('@/lib/pqc/signature', async (importOriginal) => {
   };
 });
 
-vi.mock('@/lib/plugin-storage', () => ({
-  pluginStorage: {
-    saveCode: (...args: unknown[]) => mocks.saveCode(...args),
-    getCode: vi.fn().mockResolvedValue('code'),
-    codeIds: (...args: unknown[]) => mocks.codeIds(...args),
-    deleteCode: vi.fn().mockResolvedValue(undefined),
-    saveThemeCSS: vi.fn().mockResolvedValue(undefined),
-    getThemeCSS: vi.fn().mockResolvedValue(null),
-    deleteThemeCSS: vi.fn().mockResolvedValue(undefined),
-    savePreview: vi.fn().mockResolvedValue(undefined),
-    getPreview: vi.fn().mockResolvedValue(null),
-    deletePreview: vi.fn().mockResolvedValue(undefined),
-  },
-  fileStorage: { clearFiles: vi.fn().mockResolvedValue(undefined) },
+vi.mock('@/lib/plugin-storage', async () => (await import('./helpers/plugin-storage')).emptyPluginStorage({
+  getCode: async () => 'code',
+  saveCode: (...args: unknown[]) => mocks.saveCode(...args),
+  codeIds: (...args: unknown[]) => mocks.codeIds(...args),
 }));
 vi.mock('@/lib/plugin-validator', () => ({ extractPlugin: vi.fn() }));
 vi.mock('@/lib/plugin-loader', () => ({
@@ -83,10 +73,19 @@ const ALPHA = {
 };
 type Shape = Partial<typeof ALPHA> & { tier?: string; httpOrigins?: string[]; apiPostPaths?: string[]; credentials?: unknown };
 
+/**
+ * ML-DSA signing is slow: one signature per key and statement within a test,
+ * as the server hands out the same signature it once gave. Cleared for each
+ * test, since the store remembers signatures it verified.
+ */
+const signatures = new Map<string, Promise<string>>();
 async function signed(shape: Shape, secretKey = hybrid.secretKey) {
   const statement = statementText({ ...ALPHA, ...shape, bundleHash: HASH } as never);
-  const signature = await signComposite(secretKey, new TextEncoder().encode(statement), SIGNATURE_CONTEXTS.pluginBundle);
-  return { alg: 'mldsa65-ed25519', statement, signature: b64(signature) };
+  const cacheKey = `${secretKey === hybrid.secretKey ? 'hybrid' : 'other'}\n${statement}`;
+  if (!signatures.has(cacheKey)) {
+    signatures.set(cacheKey, signComposite(secretKey, new TextEncoder().encode(statement), SIGNATURE_CONTEXTS.pluginBundle).then(b64));
+  }
+  return { alg: 'mldsa65-ed25519', statement, signature: await signatures.get(cacheKey)! };
 }
 
 /** What the server answers: the key document, its plugin list, the bundle and the signature document. */
@@ -128,6 +127,7 @@ const installedAlpha = async (shape: Shape = {}): Promise<InstalledPlugin> => ({
 } as InstalledPlugin);
 
 beforeEach(async () => {
+  signatures.clear();
   vi.clearAllMocks();
   localStorage.clear();
   mocks.apiFetch.mockImplementation(async (url: string) => route(url));

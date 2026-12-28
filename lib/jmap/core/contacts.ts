@@ -266,6 +266,15 @@ export function setAddressBooks<E = SetResult<JmapAddressBook>>(
 }
 
 /**
+ * Whether a query's page ends the list after `read` ids. A server may answer
+ * with fewer ids than asked for (RFC 8620 §5.5), so a short page is the end
+ * only when no total says more is left.
+ */
+function isLastPage(ids: string[], total: unknown, read: number, asked: number): boolean {
+  return ids.length === 0 || (typeof total === "number" ? read >= total : ids.length < asked);
+}
+
+/**
  * Every card id `filter` matches, paged by maxObjectsInGet. A refused query
  * throws: it isn't an empty address book. A missing answer ends the listing.
  */
@@ -274,7 +283,7 @@ export async function queryContactCardIds(t: JmapTransport, accountId: string, f
   const allIds: string[] = [];
   let position = 0;
   for (;;) {
-    const queryArgs: Record<string, unknown> = { accountId, position, limit: batchSize };
+    const queryArgs: Record<string, unknown> = { accountId, position, limit: batchSize, calculateTotal: true };
     if (filter) queryArgs.filter = filter;
     const response = await t.request([["ContactCard/query", queryArgs, "q"]], contactsUsing(t));
     const answer = answerAt(response);
@@ -283,9 +292,8 @@ export async function queryContactCardIds(t: JmapTransport, accountId: string, f
 
     const ids: string[] = answer[1].ids || [];
     allIds.push(...ids);
-    const total: number = answer[1].total ?? -1;
-    if (ids.length < batchSize || (total > 0 && allIds.length >= total)) break;
     position += ids.length;
+    if (isLastPage(ids, answer[1].total, position, batchSize)) break;
   }
   return allIds;
 }
@@ -303,6 +311,49 @@ export async function getContactCards(t: JmapTransport, accountId: string, ids: 
     if (answer?.[0] === "error") throw jmapError(answer[1]?.description || answer[1]?.type || "ContactCard/get failed", answer[1]);
     if (answer?.[0] === "ContactCard/get") cards.push(...((answer[1].list || []) as JmapContactCard[]));
   }
+  return cards;
+}
+
+/**
+ * Fetches every card matching `filter`, combining the first `ContactCard/query`
+ * and `ContactCard/get` via a `#ids` back-reference into a single round trip
+ * when all cards fit in one `maxObjectsInGet` page.
+ */
+export async function queryAndGetContactCards(t: JmapTransport, accountId: string, filter?: Record<string, unknown>): Promise<JmapContactCard[]> {
+  const batchSize = t.limits().maxObjectsInGet;
+  const queryArgs: Record<string, unknown> = { accountId, position: 0, limit: batchSize, calculateTotal: true };
+  if (filter) queryArgs.filter = filter;
+  const response = await t.request([
+    ["ContactCard/query", queryArgs, "q"],
+    ["ContactCard/get", {
+      accountId,
+      "#ids": { resultOf: "q", name: "ContactCard/query", path: "/ids" },
+    }, "g"],
+  ], contactsUsing(t));
+  const qAnswer = answerAt(response, 0);
+  if (qAnswer?.[0] === "error") throw jmapError(qAnswer[1]?.description || qAnswer[1]?.type || "ContactCard/query failed", qAnswer[1]);
+  const gAnswer = answerAt(response, 1);
+  if (gAnswer?.[0] === "error") throw jmapError(gAnswer[1]?.description || gAnswer[1]?.type || "ContactCard/get failed", gAnswer[1]);
+  const cards: JmapContactCard[] = gAnswer?.[0] === "ContactCard/get" ? ((gAnswer[1].list || []) as JmapContactCard[]) : [];
+  if (qAnswer?.[0] !== "ContactCard/query") return cards;
+  const firstIds: string[] = qAnswer[1].ids || [];
+  if (isLastPage(firstIds, qAnswer[1].total, firstIds.length, batchSize)) return cards;
+
+  const restIds: string[] = [];
+  let position = firstIds.length;
+  for (;;) {
+    const nextArgs: Record<string, unknown> = { accountId, position, limit: batchSize, calculateTotal: true };
+    if (filter) nextArgs.filter = filter;
+    const nextResp = await t.request([["ContactCard/query", nextArgs, "q"]], contactsUsing(t));
+    const answer = answerAt(nextResp);
+    if (answer?.[0] === "error") throw jmapError(answer[1]?.description || answer[1]?.type || "ContactCard/query failed", answer[1]);
+    if (answer?.[0] !== "ContactCard/query") break;
+    const ids: string[] = answer[1].ids || [];
+    restIds.push(...ids);
+    position += ids.length;
+    if (isLastPage(ids, answer[1].total, position, batchSize)) break;
+  }
+  if (restIds.length > 0) cards.push(...await getContactCards(t, accountId, restIds));
   return cards;
 }
 

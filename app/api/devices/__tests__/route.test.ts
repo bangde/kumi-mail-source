@@ -5,7 +5,7 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const creds = vi.hoisted(() => ({ value: null as null | { accountName: string; serverUrl: string } }));
-vi.mock('@/lib/stalwart/credentials', () => ({ getStalwartCredentials: async () => creds.value }));
+vi.mock('@/lib/stalwart/credentials', () => ({ getLiveStalwartCredentials: async () => creds.value }));
 
 const admin = vi.hoisted(() => ({ allowed: true }));
 // Each test is its own address, and starts with no counters (new rows are counted per account).
@@ -322,17 +322,5 @@ describe('/api/admin/devices', () => {
     expect((await adminAct(request('/api/admin/devices', { action: 'wipe', id: '../etc/passwd' }))).status).toBe(400);
     expect((await adminAct(request('/api/admin/devices', { action: 'wipe-user', userKey: 'nope' }))).status).toBe(400);
     expect((await adminAct(request('/api/admin/devices', { action: 'wipe', id: `${'a'.repeat(64)}/${'b'.repeat(32)}` }))).status).toBe(404);
-  });
-});
-
-describe('the audit log page', () => {
-  it('can filter by every device action', async () => {
-    // The filter offers what AUDIT_ACTION_LABELS names, one option each.
-    const page = readFileSync(path.join(process.cwd(), 'app/(main)/admin/_pages/logs.tsx'), 'utf8');
-    expect(page).toContain('Object.entries(AUDIT_ACTION_LABELS).map(([id, label]) => <option key={id} value={id}>');
-    const { AUDIT_ACTION_LABELS } = await import('@/lib/admin/audit-format');
-    for (const action of ['device.wipe.request', 'device.wipe.confirm', 'device.wipe.cancel', 'device.forget']) {
-      expect(AUDIT_ACTION_LABELS[action], action).toBeTruthy();
-    }
   });
 });

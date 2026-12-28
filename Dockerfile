@@ -1,6 +1,6 @@
 # Base images by digest, so a build gets the image that was reviewed; the
 # Dependabot docker entry moves the digest when the tag gets a new image.
-FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS builder
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 # @sentry/cli's install script looks for a binary for this platform and fails
@@ -42,6 +42,8 @@ ENV BULWARK_BUILD_SEED=$BULWARK_BUILD_SEED
 # base image sets in NODE_OPTIONS still wins. Only the build step gets it:
 # the image runs with Node's default.
 ARG BUILD_HEAP_MB=4096
+# Kumi: 5 seconds per address to fetch the web font. Node's default of 250 ms
+# runs out while the build keeps the processor busy, and the build then fails.
 # The mock JMAP server (DEV_MOCK_JMAP) accepts any password and is for
 # `npm run dev` only; images ship without it.
 # `next build` type-checks every .ts file, and some unit tests import the
@@ -51,10 +53,11 @@ RUN rm -rf "app/api/dev-jmap" && \
     find . -path ./node_modules -prune -o \
       \( -name __tests__ -o -name "*.test.ts" -o -name "*.test.tsx" \) \
       -prune -exec rm -rf {} \; && \
+    node scripts/copy-pdfjs-data.mjs && \
     node scripts/build-pst-worker.mjs && \
     node scripts/build-store-worker.mjs && \
     node scripts/build-plugin-sandbox.mjs && \
-    NODE_OPTIONS="--max-old-space-size=$BUILD_HEAP_MB $NODE_OPTIONS" npx next build --webpack && \
+    NODE_OPTIONS="--max-old-space-size=$BUILD_HEAP_MB --network-family-autoselection-attempt-timeout=5000 $NODE_OPTIONS" npx next build --webpack && \
     node scripts/standalone-guard.mjs
 
 # webpack has no debug IDs of its own, so sentry-cli adds them to the
@@ -79,7 +82,7 @@ RUN node scripts/sourcemaps.mjs collect --out /sourcemaps .next/static .next/sta
 FROM scratch AS sourcemaps
 COPY --from=bundle /sourcemaps /
 
-FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS runner
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 
 LABEL org.opencontainers.image.title="Bulwark Webmail"
 LABEL org.opencontainers.image.description="Modern webmail client built with Next.js and the JMAP protocol"

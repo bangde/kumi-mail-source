@@ -12,6 +12,7 @@ import { debug } from '@/lib/debug';
 import { useAuthStore } from '@/stores/auth-store';
 import { useEmailStore } from '@/stores/email-store';
 import { toast } from '@/stores/toast-store';
+import { stripMessageIdBrackets } from '@/lib/email-threading';
 
 /**
  * Which held send a pending Undo is: the same submission id can stand for
@@ -50,6 +51,58 @@ export async function markOriginal(client: IJMAPClient, emailId: string, keyword
   }
 }
 
+/**
+ * Flags the parent message with `$answered` when sending a reply draft that
+ * carries `inReplyTo` without a local `originalEmailId` (e.g. a draft created
+ * by another JMAP/IMAP client, #985). Looks up the sent message's thread in
+ * its own account and requires a unique exact `messageId` match; skips
+ * ambiguous or missing matches.
+ */
+export async function markAnsweredByInReplyTo(
+  sendClient: IJMAPClient,
+  result: SendEmailResult,
+  inReplyTo: readonly string[] | undefined,
+  localAccountId?: string,
+): Promise<void> {
+  if (result.queued || !result.emailId || !inReplyTo?.length) return;
+  const targets = new Set(inReplyTo.map(stripMessageIdBrackets).filter(Boolean));
+  if (targets.size === 0) return;
+
+  const ownerAccountId = result.emailAccountId;
+  try {
+    const [sent] = await sendClient.getEmailFields([result.emailId], ['threadId', 'keywords'], ownerAccountId);
+    const sentKeywords = sent?.keywords as Record<string, boolean> | undefined;
+    const threadId = typeof sent?.threadId === 'string' && sent.threadId ? sent.threadId : undefined;
+    if (!sent || sentKeywords?.$draft || !threadId) return;
+
+    const thread = await sendClient.getThread(threadId, ownerAccountId);
+    const candidateIds = (thread?.emailIds ?? []).filter((id) => id !== result.emailId);
+    if (candidateIds.length === 0) return;
+
+    const candidates = await sendClient.getEmailFields(candidateIds, ['id', 'messageId', 'keywords'], ownerAccountId);
+    const matches = candidates.filter((candidate) => {
+      const keywords = candidate.keywords as Record<string, boolean> | undefined;
+      if (keywords?.$draft) return false;
+      const messageIds = candidate.messageId as string[] | null | undefined;
+      return Array.isArray(messageIds) && messageIds.some((mid) => typeof mid === 'string' && targets.has(stripMessageIdBrackets(mid)));
+    });
+    if (matches.length !== 1 || typeof matches[0].id !== 'string') return;
+
+    const login = localAccountId ?? sendingLogin(sendClient);
+    const auth = useAuthStore.getState();
+    const resolvedLogin = login && (auth.getClientForAccount(login) || (login === auth.activeAccountId && auth.client))
+      ? login
+      : undefined;
+    const accountId = ownerAccountId && ownerAccountId !== sendClient.getAccountId?.() ? ownerAccountId : undefined;
+    const source: EmailWriteSource | undefined = resolvedLogin || accountId
+      ? { ...(resolvedLogin ? { clientAccountId: resolvedLogin } : {}), ...(accountId ? { accountId } : {}) }
+      : undefined;
+    await markOriginal(sendClient, matches[0].id, '$answered', source, result);
+  } catch (e) {
+    debug.error('Failed to mark original answered by In-Reply-To:', e);
+  }
+}
+
 export function useReplySettlement() {
   const t = useTranslations();
   const undo = undoLabels(useTranslations('notifications'));
@@ -62,8 +115,8 @@ export function useReplySettlement() {
     try {
       const plan = typeof archive === 'function' ? await archive() : archive;
       if (!plan) return;
-      const restore = await runArchiveAfterReply(plan, useAuthStore.getState().client);
-      if (restore) toastWithUndo(t('mail_list_extra.archived'), undoMoveAction(plan.client, restore, undo));
+      const restore = await runArchiveAfterReply(useEmailStore.getState, plan, useAuthStore.getState().client);
+      if (restore) toastWithUndo(t('mail_list_extra.archived'), undoMoveAction(useEmailStore.getState, plan.client, restore, undo));
     } catch (error) {
       debug.error('Archive after replying failed:', error);
       toast.error(t('notifications.error_archiving'), error instanceof Error ? error.message : undefined);

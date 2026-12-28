@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import type { FilterRule } from '@/lib/jmap/sieve-types';
@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useEmailStore } from '@/stores/email-store';
 import { useFilterStore } from '@/stores/filter-store';
 import { useSettingsStore } from '@/stores/settings-store';
+import { useVacationStore } from '@/stores/vacation-store';
 
 // settings-13 (usability pass 2026-11-04): a rule made in Settings only sees
 // new mail, so its dialog offers to apply it to the Inbox; the raw Sieve
@@ -19,7 +20,7 @@ vi.mock('@/stores/toast-store', () => ({ toast }));
 const target = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock('@/lib/filters/quick-rule-target', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/filters/quick-rule-target')>()),
-  resolveMailboxRuleTarget: () => target.value,
+  resolveMailboxRuleTarget: () => (target.value ? { target: target.value, mailbox: inbox } : null),
 }));
 
 const { FilterSettings } = await import('../filter-settings');
@@ -46,6 +47,7 @@ const initial = {
   email: useEmailStore.getState(),
   filter: useFilterStore.getState(),
   settings: useSettingsStore.getState(),
+  vacation: useVacationStore.getState(),
 };
 
 beforeEach(() => {
@@ -74,6 +76,7 @@ afterEach(() => {
   useEmailStore.setState(initial.email, true);
   useFilterStore.setState(initial.filter, true);
   useSettingsStore.setState(initial.settings, true);
+  useVacationStore.setState(initial.vacation, true);
 });
 
 function showSettings(rules: FilterRule[] = [], extra: Record<string, unknown> = {}) {
@@ -84,6 +87,7 @@ function showSettings(rules: FilterRule[] = [], extra: Record<string, unknown> =
     isOpaque: false,
     activeScriptId: 'script-1',
     selectedAccountId: 'primary',
+    loadedFrom: { client: useAuthStore.getState().client!, accountId: 'primary' },
     sieveCapabilities: CAPABILITIES,
     selectAccount: vi.fn(async () => {}),
     ...extra,
@@ -97,13 +101,18 @@ async function fillRule(from: string, action: string) {
   fireEvent.click(document.querySelector<HTMLElement>(`[data-intent="${action}"]`)!);
   fireEvent.change(screen.getByLabelText('rule_name'), { target: { value: 'News' } });
   fireEvent.change(screen.getByLabelText('condition_value'), { target: { value: from } });
+  // The dialog counts the matching mail 500 ms after the last change.
+  await act(() => vi.advanceTimersByTimeAsync(500));
 }
 
 describe('a rule in Settings › Filters', () => {
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it('can also run on the messages already in the Inbox when saved', async () => {
     showSettings();
     await fillRule('news@example.org', 'star');
-    const choice = (await screen.findByLabelText('apply_to', {}, { timeout: 2000 })) as HTMLSelectElement;
+    const choice = (await screen.findByLabelText('apply_to')) as HTMLSelectElement;
     expect([...choice.options].find((o) => o.value === 'folder')?.disabled).toBe(false);
     fireEvent.change(choice, { target: { value: 'folder' } });
     queryEmailFields.mockClear();
@@ -116,11 +125,11 @@ describe('a rule in Settings › Filters', () => {
   it('runs nothing on old mail while "New mail only" stays chosen', async () => {
     showSettings();
     await fillRule('news@example.org', 'star');
-    await screen.findByLabelText('apply_to', {}, { timeout: 2000 });
+    await screen.findByLabelText('apply_to');
     queryEmailFields.mockClear();
     fireEvent.click(screen.getByText('save'));
     await waitFor(() => expect(client.updateSieveScript).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
+    await act(() => vi.advanceTimersByTimeAsync(0));
     expect(queryEmailFields).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
   });
@@ -128,14 +137,14 @@ describe('a rule in Settings › Filters', () => {
   it('asks nothing when no message matches', async () => {
     showSettings();
     await fillRule('nobody@example.com', 'star');
-    await screen.findByText('matching', {}, { timeout: 2000 });
+    await screen.findByText('matching');
     expect(screen.queryByLabelText('apply_to')).toBeNull();
   });
 
   it('asks nothing for a rule that only forwards, so old mail is never sent on', async () => {
     showSettings();
     await fillRule('news@example.org', 'forward');
-    await screen.findByText('matching', {}, { timeout: 2000 });
+    await screen.findByText('matching');
     expect(screen.queryByLabelText('apply_to')).toBeNull();
   });
 });
@@ -158,7 +167,7 @@ describe('the rule list', () => {
       id: 'x1', name: 'Hand made', enabled: true, matchType: 'all', conditions: [], actions: [], stopProcessing: false,
       origin: 'opaque', rawBlock: 'if true { keep; }',
     } as FilterRule]);
-    expect(screen.getByText('script_rule')).toBeInTheDocument();
+    expect(screen.getByText('action_types.keep')).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Hand made' })).toBeNull();
     fireEvent.click(screen.getByText('Hand made'));
     expect(screen.getByTestId('filter-script-view')).toHaveTextContent('if true { keep; }');
@@ -182,18 +191,23 @@ describe('out of office on the filters page', () => {
     showSettings([], { vacationSettings: { isEnabled: false } });
     expect(screen.queryByText('vacation_active')).toBeNull();
   });
+
+  it('says nothing once the period of the auto-reply is over and it no longer answers', () => {
+    vi.useFakeTimers({ now: new Date('2026-10-17T08:00:00Z') });
+    try {
+      useVacationStore.setState({ fromDate: '2026-10-05T06:00:00Z', toDate: '2026-10-16T16:00:00Z' });
+      showSettings([], { vacationSettings: { isEnabled: true } });
+      expect(screen.queryByText('vacation_active')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the raw Sieve editor button', () => {
   it('is hidden while the advanced settings are off', () => {
     showSettings();
-    expect(screen.queryByText('raw_editor')).toBeNull();
-  });
-
-  it('shows with the advanced settings on', () => {
-    useSettingsStore.setState({ showAdvancedSettings: true });
-    showSettings();
-    expect(screen.getByText('raw_editor')).toBeInTheDocument();
+    expect(screen.queryByTestId('filter-raw-editor')).toBeNull();
   });
 
   it('gives a script only the raw editor can change a row of its own that opens it', () => {

@@ -24,7 +24,7 @@ import { teamFor, type TeamRef } from '@/lib/team-mailboxes/team';
 import { onMention, watchMentions, type MentionEvent } from '@/lib/team-mailboxes/mention-watcher';
 import { openMailLink } from '@/lib/desktop/mail-links';
 import { messageOfNote } from '@/lib/desktop/mention-notifications';
-import { displayName } from './note-cards';
+import { displayName } from './display-name';
 
 function teamsOf(clients: ReadonlyMap<string, IJMAPClient>, rawPolicy: Parameters<typeof teamFor>[3]): Array<{ ref: TeamRef; client: IJMAPClient }> {
   const out: Array<{ ref: TeamRef; client: IJMAPClient }> = [];
@@ -58,7 +58,7 @@ export function TeamMentionHost() {
 
   // Which accounts are groups: asked once per client, outside render.
   useEffect(() => {
-    for (const client of clients.values()) void confirmGroups(client);
+    for (const [loginId, client] of clients) void confirmGroups(client, loginId);
   }, [clients]);
 
   useEffect(() => {

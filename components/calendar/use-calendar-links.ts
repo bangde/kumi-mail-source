@@ -3,16 +3,20 @@
 import { useEffect, useCallback, useRef, useState } from "react";
 import { useAuthStore } from "@/stores/auth-store";
 import { useAccountStore } from "@/stores/account-store";
+import { useCalendarStore } from "@/stores/calendar-store";
+import { asStoreEvent } from "@/stores/calendar/routing";
 import { toast } from "@/stores/toast-store";
 import { useIsFocusedProTab, useIsPaneScoped } from "@/hooks/use-pane-context";
 import { getClientByLocalAccountId } from "@/stores/client-registry";
 import { getEventStartDate } from "@/lib/calendar-utils";
+import { occurrenceOf } from "@/lib/recurrence-expansion";
 import { debug } from "@/lib/debug";
 import { consumePendingWebcal, subscribeToPendingWebcal } from "@/lib/protocol-handlers/session";
 import type { ParsedWebcal } from "@/lib/protocol-handlers/webcal";
 import { appPath, buildCalendarPath, calendarEventLinkState, parseCalendarPath, type CalendarDeepLink } from "@/lib/deep-links";
 import { consumePendingDeepLinkEntry, subscribePendingDeepLink } from "@/lib/deep-link-handoff";
 import { useDeepLinkUrl } from "@/hooks/use-deep-link-url";
+import { onOpenEvent } from "@/lib/plugin-sandbox/open-event";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import type { useCalendarShell } from "@/components/calendar/use-calendar-shell";
 import type { useCalendarData, useCalendarIdentity } from "@/components/calendar/use-calendar-data";
@@ -56,11 +60,18 @@ export function useCalendarLinks(
     }
     void (async () => {
       try {
-        const event = await reachingClient.getCalendarEvent(link.id, link.accountId);
-        if (!event) {
+        const found = await reachingClient.getCalendarEvent(link.id, link.accountId);
+        if (!found) {
           toast.error(tDeepLink('event_not_found'));
           return;
         }
+        const otherLogin = link.login && link.login !== activeLocalAccountId ? link.login : null;
+        const linked = asStoreEvent(found, {
+          accountId: link.accountId,
+          ownAccountId: reachingClient.getCalendarsAccountId(),
+          localAccountId: otherLogin ?? (useCalendarStore.getState().accountClients ? activeLocalAccountId : null),
+        });
+        const event = (link.recurrenceId && occurrenceOf(linked, link.recurrenceId)) || linked;
         const start = getEventStartDate(event);
         if (start) jumpTo(start);
         openEditModal(event);
@@ -119,6 +130,12 @@ export function useCalendarLinks(
   // This app is the one on screen: in the Pro shell its focused tab, outside
   // it the page (and not the standard page the Pro shell is taking over).
   const inFront = isEmbedded ? isFocusedProTab : !proInterfaceActive;
+  // A plugin's api.ui.openEvent opens the event here, as its link would,
+  // while this calendar is the one in front.
+  useEffect(() => {
+    if (!inFront || tasksSurface) return;
+    return onOpenEvent(({ id, accountId }) => applyCalendarDeepLinkRef.current({ kind: 'event', id, accountId }));
+  }, [inFront, tasksSurface]);
   // The phone's full-screen task editor: Tab stays in it and the focus goes
   // back to the button that opened it. Escape is the editor's own (it asks
   // about unsaved changes).

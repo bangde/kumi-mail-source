@@ -1,9 +1,20 @@
 import { create } from 'zustand';
+import { registerAccountStore } from '@/lib/account-state-manager';
+import { onSealedStorageBack } from '@/lib/app-lock/sealed-stores';
+import {
+  consumePendingCalendarView,
+  getSafeCalendarViewMode,
+  isCalendarViewMode,
+  registerCalendarCleanupHooks,
+} from '@/stores/calendar/persisted-cleanup';
+export { isCalendarViewMode };
 import { persist } from 'zustand/middleware';
 import { mergeOnWriteStorage } from '@/lib/merge-on-write-storage';
 import { displayNow } from '@/lib/timezone';
+import { useCalendarNotificationStore } from '@/stores/calendar-notification-store';
 import { format } from 'date-fns';
 import { calendarHooks } from '@/lib/plugin-hooks';
+import { debug } from '@/lib/debug';
 import {
   noteCalendarViewChange,
   registerCalendarSubscriptionSyncBridge,
@@ -13,24 +24,20 @@ import { onSettingsLoadSettled } from '@/stores/settings-owner';
 import { useSettingsStore } from '@/stores/settings-store';
 import type { CalendarViewMode, TaskCalendarKind, ICalSubscription, CalendarAccountClient, CalendarStore } from '@/stores/calendar/types';
 import { bindCalendarStore } from '@/stores/calendar/store-handle';
-import { withSyncedVisibility, migrateLocalVisibility, createVisibilitySlice } from '@/stores/calendar/slices/visibility';
+import { withEventsShown, withSyncedVisibility, migrateLocalVisibility, createVisibilitySlice } from '@/stores/calendar/slices/visibility';
 import { createCalendarListSlice } from '@/stores/calendar/slices/calendar-list';
 import { cancelEventLoads, createEventRangeSlice } from '@/stores/calendar/slices/event-range';
 import { createCalendarsSlice } from '@/stores/calendar/slices/calendars';
 import { createEventsSlice } from '@/stores/calendar/slices/events';
 import { importEventsUnhooked } from '@/stores/calendar/event-import';
 import { createSubscriptionsSlice } from '@/stores/calendar/slices/subscriptions';
+import { createTeamSlice } from '@/stores/calendar/slices/team';
+import { readTeams } from '@/lib/team-availability';
 
 // Feed URLs entered as webcal or webcals need HTTPS for the server fetcher.
 // Keep this conversion at the store boundary for both adds and edits (#903).
 function subscriptionFeedUrl(url: string): string {
   return url.replace(/^webcals?:\/\//i, 'https://');
-}
-
-const CALENDAR_VIEW_MODES: CalendarViewMode[] = ['month', 'week', 'day', 'agenda', 'tasks'];
-
-export function isCalendarViewMode(value: unknown): value is CalendarViewMode {
-  return typeof value === 'string' && CALENDAR_VIEW_MODES.includes(value as CalendarViewMode);
 }
 
 const initialState = {
@@ -57,10 +64,6 @@ const initialState = {
   deletedSubscriptionIds: {} as Record<string, string>,
 };
 
-function getSafeCalendarViewMode(value: unknown): CalendarViewMode {
-  return isCalendarViewMode(value) ? value : 'month';
-}
-
 // Several tabs share calendar-storage, and each writes its whole copy on any
 // change: a tab still on month put month back over the week picked in another
 // tab at its next event load (#1727).
@@ -77,6 +80,7 @@ export const useCalendarStore = create<CalendarStore>()(
       ...createCalendarsSlice(set, get),
       ...createEventsSlice(set, get),
       ...createSubscriptionsSlice(set, get, subscriptionFeedUrl),
+      ...createTeamSlice(set, get),
 
       importEvents: async (client, events, calendarId, options) => {
         if (!(await calendarHooks.onBeforeEventsImport.intercept({ calendarId, count: events.length }))) return null;
@@ -133,9 +137,8 @@ export const useCalendarStore = create<CalendarStore>()(
           lastEventCalendarIds: preservedPicks,
           taskCalendarKinds: preservedTaskKinds,
         });
-        import('./calendar-notification-store').then(({ useCalendarNotificationStore }) => {
-          useCalendarNotificationStore.getState().clearAll();
-        }).catch(() => {});
+        // At once: a late write would put an entry back into storage a wipe has just emptied.
+        useCalendarNotificationStore.getState().clearAll();
       },
     }),
     {
@@ -157,6 +160,7 @@ export const useCalendarStore = create<CalendarStore>()(
           taskCalendarKinds: mergedState.taskCalendarKinds && typeof mergedState.taskCalendarKinds === 'object' && !Array.isArray(mergedState.taskCalendarKinds)
             ? mergedState.taskCalendarKinds
             : {},
+          teamMembers: readTeams(mergedState.teamMembers),
         };
       },
       partialize: (state) => ({
@@ -166,6 +170,7 @@ export const useCalendarStore = create<CalendarStore>()(
         hiddenTaskListIds: state.hiddenTaskListIds,
         lastEventCalendarIds: state.lastEventCalendarIds,
         taskCalendarKinds: state.taskCalendarKinds,
+        teamMembers: state.teamMembers,
         viewMode: state.viewMode,
         icalSubscriptions: state.icalSubscriptions,
         deletedSubscriptionIds: state.deletedSubscriptionIds,
@@ -176,73 +181,35 @@ export const useCalendarStore = create<CalendarStore>()(
 
 bindCalendarStore(useCalendarStore);
 
-/**
- * The calendar's view choices of an account whose session ran out (#1790). A
- * sign-out that keeps the local data removes calendar-storage with the rest;
- * when the same account signs in again, as an automatic SSO sign-in does right
- * away, it gets its hidden calendars and its view back, and the day it was on
- * when that's still today. Any other account signing in drops them.
- */
-const KEPT_VIEW_KEY = 'calendar-kept-view';
+useCalendarStore.subscribe((state, prev) => {
+  if (state.events === prev.events && state.calendars === prev.calendars) return;
+  const shown = withEventsShown(state);
+  if (shown) useCalendarStore.setState(shown);
+});
 
-interface KeptCalendarView {
-  account: string;
-  day: string;
-  selectedCalendarIds: string[];
-  calendarSelectionChosen: boolean;
-  knownCalendarIds: string[] | null;
-  hiddenTaskListIds: string[];
-  viewMode: CalendarViewMode;
-  selectedDate: string;
-}
-
-/** What setCalendarViewAside saves: read before the stores are cleared. */
-export function readCalendarView(account: string): KeptCalendarView {
-  const state = useCalendarStore.getState();
-  return {
-    account,
-    day: format(displayNow(), 'yyyy-MM-dd'),
-    selectedCalendarIds: [...state.selectedCalendarIds],
-    calendarSelectionChosen: state.calendarSelectionChosen,
-    knownCalendarIds: state.knownCalendarIds ? [...state.knownCalendarIds] : null,
-    hiddenTaskListIds: [...state.hiddenTaskListIds],
-    viewMode: state.viewMode,
-    selectedDate: state.selectedDate.toISOString(),
-  };
-}
-
-/** Keep `view` for its account's next sign-in. Runs after the sign-out's cleanup, which removes it otherwise. */
-export function setCalendarViewAside(view: KeptCalendarView): void {
-  try {
-    localStorage.setItem(KEPT_VIEW_KEY, JSON.stringify(view));
-  } catch {
-    /* storage unavailable */
+{
+  const pendingView = consumePendingCalendarView();
+  if (pendingView) {
+    useCalendarStore.setState(pendingView);
   }
 }
 
-/** At a sign-in: give `account` back what its last sign-out kept, and forget it either way. */
-export function restoreCalendarViewSetAside(account: string): void {
-  let kept: Partial<KeptCalendarView> | null = null;
-  try {
-    const text = localStorage.getItem(KEPT_VIEW_KEY);
-    localStorage.removeItem(KEPT_VIEW_KEY);
-    kept = text ? JSON.parse(text) as Partial<KeptCalendarView> : null;
-  } catch {
-    return;
-  }
-  if (!kept || kept.account !== account) return;
-  const ids = (value: unknown): string[] | null => Array.isArray(value) && value.every((id) => typeof id === 'string') ? value : null;
-  const date = typeof kept.selectedDate === 'string' ? new Date(kept.selectedDate) : null;
-  const sameDay = kept.day === format(displayNow(), 'yyyy-MM-dd') && date && !Number.isNaN(date.getTime());
-  useCalendarStore.setState({
-    selectedCalendarIds: ids(kept.selectedCalendarIds) ?? [],
-    calendarSelectionChosen: kept.calendarSelectionChosen === true,
-    knownCalendarIds: ids(kept.knownCalendarIds),
-    hiddenTaskListIds: ids(kept.hiddenTaskListIds) ?? [],
-    viewMode: getSafeCalendarViewMode(kept.viewMode),
-    ...(sameDay ? { selectedDate: date } : {}),
-  });
-}
+registerCalendarCleanupHooks({
+  readViewState: () => {
+    const s = useCalendarStore.getState();
+    return {
+      selectedCalendarIds: s.selectedCalendarIds,
+      calendarSelectionChosen: s.calendarSelectionChosen,
+      knownCalendarIds: s.knownCalendarIds,
+      hiddenTaskListIds: s.hiddenTaskListIds,
+      viewMode: s.viewMode,
+      selectedDate: s.selectedDate,
+    };
+  },
+  applyRestoredView: (view) => useCalendarStore.setState(view),
+  clearSubscriptions: () => useCalendarStore.getState().clearICalSubscriptions(),
+  forgetSubscriptions: (owner) => useCalendarStore.getState().forgetICalSubscriptions(owner),
+});
 
 registerCalendarSubscriptionSyncBridge(
   {
@@ -312,3 +279,31 @@ export function forgetLoginCalendars(localAccountId: string): void {
     };
   });
 }
+
+onSealedStorageBack(() => useCalendarStore.persist.rehydrate());
+
+registerAccountStore('calendar', {
+  snapshot: () => {
+    const s = useCalendarStore.getState();
+    return {
+      calendars: [...s.calendars],
+      events: [...s.events],
+      selectedCalendarIds: [...s.selectedCalendarIds],
+      calendarSelectionChosen: s.calendarSelectionChosen,
+      knownCalendarIds: s.knownCalendarIds,
+      hiddenTaskListIds: [...s.hiddenTaskListIds],
+      viewMode: s.viewMode,
+      supportsCalendar: s.supportsCalendar,
+    };
+  },
+  restore: (snapshot) => useCalendarStore.setState(snapshot),
+  clear: () => useCalendarStore.getState().clearState(),
+  forgetLogin: forgetLoginCalendars,
+  initFeature: (client, background) => {
+    if (client.supportsCalendars()) {
+      const calendarStore = useCalendarStore.getState();
+      calendarStore.setSupported(true);
+      calendarStore.fetchCalendars(client, { background }).catch((err) => debug.error('Failed to fetch calendars:', err));
+    }
+  },
+});

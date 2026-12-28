@@ -1,5 +1,12 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import { JMAPClient } from '../jmap/client';
+import { SessionConnection } from '../jmap/core/session';
+
+// A dropped connection is retried after a pause; the pause is not what these
+// tests are about, so it doesn't hold them up.
+const networkRetryDelay = SessionConnection.NETWORK_RETRY_DELAY_MS;
+beforeAll(() => { SessionConnection.NETWORK_RETRY_DELAY_MS = 0; });
+afterAll(() => { SessionConnection.NETWORK_RETRY_DELAY_MS = networkRetryDelay; });
 
 // Minimal valid JMAP session response
 function makeSession(overrides?: Record<string, unknown>) {
@@ -99,6 +106,22 @@ describe('JMAPClient truncated body refetch (#884)', () => {
     expect(email?.bodyValues?.html1.isTruncated).toBe(false);
   });
 
+  it.each([
+    ['cut short', { h: { value: '<p>a</p>' }, f: { value: 'foot', isTruncated: true } }],
+    ['missing', { h: { value: '<p>a</p>' } }],
+  ])('getEmail asks again for a later part of the body that is %s', async (_state, bodyValues) => {
+    const client = await createConnectedClient();
+    const parts = [{ partId: 'h', blobId: 'b1', size: 1, type: 'text/html' }, { partId: 'f', blobId: 'b2', size: 1, type: 'text/plain' }];
+    const answer = (list: unknown[]) => mockFetchResponse(200, { methodResponses: [['Email/get', { list }, '0']] });
+    fetchSpy.mockResolvedValueOnce(answer([{ ...truncatedEmail(), htmlBody: parts, textBody: parts, bodyValues }]));
+    fetchSpy.mockResolvedValueOnce(answer([{ id: 'email-1', bodyValues: { h: { value: '<p>a</p>' }, f: { value: 'footer' } } }]));
+
+    const email = await client.getEmail('email-1');
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(email?.bodyValues?.f.value).toBe('footer');
+  });
+
   it('getEmail does not refetch when the body is not truncated', async () => {
     const client = await createConnectedClient();
     const email = truncatedEmail();
@@ -128,6 +151,14 @@ describe('JMAPClient truncated body refetch (#884)', () => {
 
     expect(email?.bodyValues?.html1.isTruncated).toBe(true);
     expect(email?.bodyValues?.html1.value).toContain('AAAA');
+  });
+
+  it('getThreadEmails throws when the conversation cannot be read, rather than give it as empty', async () => {
+    const client = await createConnectedClient();
+    fetchSpy.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(client.getThreadEmails('thread-1')).rejects.toThrow();
+    fetchSpy.mockResolvedValue(mockFetchResponse(200, { methodResponses: [['error', { type: 'serverFail' }, '0'], ['error', { type: 'invalidResultReference' }, '1']] }));
+    await expect(client.getThreadEmails('thread-1')).rejects.toThrow('serverFail');
   });
 
   it('getThreadEmails batches truncated messages into a single follow-up Email/get', async () => {

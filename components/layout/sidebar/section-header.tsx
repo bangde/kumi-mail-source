@@ -1,21 +1,10 @@
 "use client";
 
 import { useState, useEffect, ReactNode } from "react";
-import {
-  ChevronRight,
-  ChevronDown,
-  Settings,
-  Plus,
-} from "@/components/icons";
-import { cn } from "@/lib/cn";
+import { renderSidebarHeading } from "@/components/layout/sidebar/sidebar-parts";
 import { MailboxNode } from "@/lib/mailbox-tree";
-import {
-} from "@/lib/keyword-nesting";
-import { IconButton } from "@/components/ui/icon-button";
 import { useDragDropContext } from "@/contexts/drag-drop-context";
 import { useDragHoverOpen } from "@/hooks/use-drag-hover-open";
-import {
-} from "@/lib/notification-mutes";
 
 /** Whether the folder `id` is this node or below it. */
 export const subtreeHas = (node: MailboxNode, id: string): boolean =>
@@ -50,8 +39,11 @@ export function SidebarSectionHeader({
   dragProps,
   className,
   onDragHoverOpen,
+  actions,
 }: {
   label: string;
+  /** Buttons of the section's own after Add and Settings (a plugin's header actions), drawn with SECTION_HEADER_BUTTON_CLASS. */
+  actions?: ReactNode;
   expanded: boolean;
   onToggle: () => void;
   onSettings?: () => void;
@@ -97,69 +89,8 @@ export function SidebarSectionHeader({
     return first || sub ? null : <div className="h-px bg-border mx-2.5 my-1.5" data-rail-separator="" aria-hidden />;
   }
 
-  const paddingY = sub ? "pt-2" : first ? "pt-3" : "pt-5";
-  const paddingX = sub ? "px-4" : "px-3";
-  const textClass = sub
-    ? "text-xs font-semibold text-muted-foreground truncate"
-    : "text-sm font-semibold text-foreground truncate";
-
-  // The toggle is one button; Add and Settings are buttons beside it, not
-  // inside it (a button in a button is one control to the keyboard). They
-  // stay 24px with a muted hover so they fit the header line and don't run
-  // into the folder row below, whose selection uses the accent colour.
-  // Large targets still get the 44px hit area from the Button.
-  const headerButtonClass = "-my-0.5 h-6 w-6 rounded text-muted-foreground/70 hover:bg-muted hover:text-foreground";
-  return (
-    <div
-      {...dragProps}
-      {...hoverOpenHandlers}
-      onContextMenu={onContextMenu}
-      data-rail-key={railKey}
-      className={cn(
-        "group w-full flex items-center pb-1 select-none rounded-sm hover:bg-muted/40 transition-colors",
-        paddingX,
-        paddingY,
-        className
-      )}
-    >
-      <button
-        type="button"
-        onClick={onToggle}
-        data-testid={testId}
-        data-section-name={label}
-        data-expanded={expanded ? 'true' : 'false'}
-        aria-expanded={expanded}
-        className="flex flex-1 min-w-0 items-center text-start rounded-sm focus-visible:outline-hidden"
-      >
-        {expanded ? (
-          <ChevronDown className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
-        ) : (
-          <ChevronRight className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
-        )}
-        {icon && <span className="ms-1.5 flex-shrink-0">{icon}</span>}
-        <span className={cn(textClass, "ms-1.5")} title={label}>
-          {label}
-        </span>
-        {status}
-      </button>
-      {onAdd && addTitle && (
-        <IconButton
-          label={addTitle}
-          onClick={onAdd}
-          className={headerButtonClass}
-        >
-          <Plus className="w-3.5 h-3.5" />
-        </IconButton>
-      )}
-      {onSettings && settingsTitle && (
-        <IconButton
-          label={settingsTitle}
-          onClick={onSettings}
-          className={headerButtonClass}
-        >
-          <Settings className="w-3.5 h-3.5" />
-        </IconButton>
-      )}
-    </div>
-  );
+  return renderSidebarHeading({
+    label, expanded, onToggle, first, sub, icon, status, testId, onAdd, addTitle, onSettings, settingsTitle, actions, className,
+    rowProps: { ...dragProps, ...hoverOpenHandlers, onContextMenu, "data-rail-key": railKey },
+  });
 }

@@ -23,6 +23,8 @@ import { gridReplyState } from "@/lib/calendar-reply-state";
 import { readableTextOn } from "@/lib/color-transform";
 import { useCollectionNames } from "@/hooks/use-collection-names";
 import { PhoneWeekStrip } from "./phone-week-strip";
+import { EventPrivacyIcon, eventPrivacyLabel } from "./event-privacy-icon";
+import { useNow } from "@/hooks/use-now";
 
 /**
  * Where an agenda row's card opens. The row spans the whole list, so beside
@@ -61,6 +63,8 @@ interface CalendarAgendaViewProps extends ScrollWindowViewProps {
   weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   /** A day picked in the week strip: the list goes there. */
   onPickDay?: (day: Date) => void;
+  /** A right-click on a day beside its events: the menu a day has in the grids. */
+  onContextMenuEmpty?: (e: React.MouseEvent, date: Date, hour?: number, allDayArea?: boolean) => void;
 }
 
 /**
@@ -119,6 +123,8 @@ function useAgendaScroll(
   const phone = layout === "phone";
   const [topDay, setTopDay] = useState(() => focusKey);
   useEffect(() => { setTopDay(focusKey); }, [focusKey, focus.nonce]);
+  const topDayRef = useRef(topDay);
+  topDayRef.current = topDay;
   const topFrame = useRef<number | null>(null);
   const handleScroll = useCallback(() => {
     if (!phone || topFrame.current !== null) return;
@@ -131,10 +137,10 @@ function useAgendaScroll(
       for (const row of rows) {
         if (row.getBoundingClientRect().bottom > top) {
           const key = row.dataset.agendaDay!;
-          setTopDay((prev) => {
-            if (prev !== key) onVisibleDateChange?.(parseISO(key));
-            return key;
-          });
+          if (topDayRef.current !== key) {
+            setTopDay(key);
+            onVisibleDateChange?.(parseISO(key));
+          }
           return;
         }
       }
@@ -158,7 +164,7 @@ function useAgenda(props: CalendarAgendaViewProps) {
   const {
     events, calendars, rangeStart, rangeEnd, onExtendStart, onExtendEnd, isLoading = false, onSelectEvent,
     onHoverEvent, onHoverLeave, onContextMenuEvent, onReplyEvent, timeFormat = "24h", currentUserEmails,
-    onCreateEvent, weekStartsOn = 1, onPickDay,
+    onCreateEvent, weekStartsOn = 1, onPickDay, onContextMenuEmpty,
   } = props;
   const t = useTranslations("calendar");
   const tEvent = useTranslations("ux_pim_event");
@@ -202,12 +208,7 @@ function useAgenda(props: CalendarAgendaViewProps) {
     return ev.status === "cancelled" || isDeclinedByUser(ev, emails) || gridReplyState(ev, emails) !== null;
   }, [replyEmailsFor]);
   // The now line sits before today's first event that is still to start.
-  const [nowMs, setNowMs] = useState(() => displayNow().getTime());
-  useEffect(() => {
-    if (!phone) return;
-    const timer = setInterval(() => setNowMs(displayNow().getTime()), 60_000);
-    return () => clearInterval(timer);
-  }, [phone]);
+  const nowMs = useNow(phone).getTime();
 
   const formatDateHeader = (date: Date): string => {
     if (isDisplayToday(date)) return t("events.today_header");
@@ -228,7 +229,7 @@ function useAgenda(props: CalendarAgendaViewProps) {
   const loadingPast = isLoading && pendingSide === "start";
   return {
     t, tEvent, phone, events, onSelectEvent, onHoverEvent, onHoverLeave, onContextMenuEvent,
-    onReplyEvent, onCreateEvent, weekStartsOn, onPickDay, rangeStart, rangeEnd, onExtendStart,
+    onContextMenuEmpty, onReplyEvent, onCreateEvent, weekStartsOn, onPickDay, rangeStart, rangeEnd, onExtendStart,
     onExtendEnd, isLoading, tGrid, tCal, shownName, paint, replyEmailsFor, intlFormatter,
     calendarMap, scrollContainerRef, bottomSentinelRef, hasEvents, grouped, focusIndex, focusRowRef,
     requestStart, pendingSide, topDay, handleScroll, isHollow, nowMs, handleWheel, formatDateHeader,
@@ -354,6 +355,7 @@ function PhoneAgendaDay({ agenda, group, index }: AgendaDayProps) {
     <section
       ref={index === focusIndex ? focusRowRef : undefined}
       data-agenda-day={group.dateKey}
+      onContextMenu={agenda.onContextMenuEmpty ? (e) => agenda.onContextMenuEmpty!(e, group.date, undefined, true) : undefined}
       aria-label={formatDateHeader(group.date)}
       className="pb-2"
     >
@@ -388,7 +390,7 @@ function PhoneAgendaDay({ agenda, group, index }: AgendaDayProps) {
               type="button"
               data-reply-state={replyState ?? undefined}
               onClick={(e) => onSelectEvent(ev, agendaAnchor(e, e.detail === 0))}
-              aria-label={`${ev.title || t("events.no_title")}, ${timeText}`}
+              aria-label={[ev.title || t("events.no_title"), timeText, eventPrivacyLabel(ev.privacy, t)].filter(Boolean).join(", ")}
               className="absolute inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             />
             <span className="w-14 shrink-0 pt-px text-sm leading-5 text-muted-foreground tabular-nums break-words" aria-hidden="true">
@@ -406,13 +408,15 @@ function PhoneAgendaDay({ agenda, group, index }: AgendaDayProps) {
               aria-hidden="true"
             />
             <span className="min-w-0 flex-1">
-              <span
-                dir="auto"
-                className={cn("block truncate text-base font-medium leading-5", isInactive && "line-through text-muted-foreground")}
-                title={ev.title || t("events.no_title")}
-                aria-hidden="true"
-              >
-                {ev.title || t("events.no_title")}
+              <span className="flex min-w-0 items-center gap-1.5" aria-hidden="true">
+                <span
+                  dir="auto"
+                  className={cn("truncate text-base font-medium leading-5", isInactive && "line-through text-muted-foreground")}
+                  title={ev.title || t("events.no_title")}
+                >
+                  {ev.title || t("events.no_title")}
+                </span>
+                <EventPrivacyIcon privacy={ev.privacy} className="text-muted-foreground" />
               </span>
               {(locationName || replyState) && (
                 <span className="mt-0.5 flex min-w-0 items-center gap-3 text-sm text-muted-foreground">
@@ -459,6 +463,7 @@ function ListAgendaDay({ agenda, group, index }: AgendaDayProps) {
     <div
       ref={index === focusIndex ? focusRowRef : undefined}
       data-agenda-day={group.dateKey}
+      onContextMenu={agenda.onContextMenuEmpty ? (e) => agenda.onContextMenuEmpty!(e, group.date, undefined, true) : undefined}
       className="flex items-start gap-2 px-2 sm:px-4 py-1.5 border-b border-border"
       aria-label={formatDateHeader(group.date)}
       role="group"
@@ -473,13 +478,13 @@ function ListAgendaDay({ agenda, group, index }: AgendaDayProps) {
         </span>
         <span className="min-w-0 leading-tight">
           <span className={cn(
-            "block text-[0.6875rem] font-medium break-words first-letter:uppercase",
+            "block text-2xs font-medium break-words first-letter:uppercase",
             today ? "text-primary" : "text-muted-foreground",
           )}>
             {intlFormatter.dateTime(group.date, { weekday: "short" })}
           </span>
           {/* Today and tomorrow need no month name. */}
-          <span className={cn("block text-[0.6875rem] truncate", today ? "text-primary" : "text-muted-foreground")}>
+          <span className={cn("block text-2xs truncate", today ? "text-primary" : "text-muted-foreground")}>
             {relativeLabel || intlFormatter.dateTime(group.date, { month: "short" })}
           </span>
         </span>
@@ -540,6 +545,7 @@ function ListAgendaDay({ agenda, group, index }: AgendaDayProps) {
                   <span dir="auto" className={cn("text-sm font-medium truncate", isInactive && "line-through text-muted-foreground")} title={ev.title || t("events.no_title")}>
                     {ev.title || t("events.no_title")}
                   </span>
+                  <EventPrivacyIcon privacy={ev.privacy} className="ms-1.5 self-center text-muted-foreground" />
                   {/* "Reply" says an invitation is open; only "Maybe" needs words. */}
                   {replyState && !(replyState === "needs-action" && onReplyEvent) && (
                     <span className="ms-2 flex-shrink-0 text-xs text-muted-foreground">

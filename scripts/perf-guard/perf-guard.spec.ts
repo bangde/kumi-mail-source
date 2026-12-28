@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
+import { LIST, instrument, openRow } from "./instrument";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -19,56 +20,6 @@ const UPDATE = process.env.PERF_GUARD_UPDATE === "1";
 // Renders vary a little with timing (a response landing before or after a
 // deferred write); commits and requests may not grow at all.
 const RENDER_SLACK = 1.1;
-
-async function instrument(page: Page, requests: string[]) {
-  await page.addInitScript(() => {
-    // Never mark read: an Email/set per open is not the cost being measured.
-    // Version 7 is the oldest stored copy the app still converts (1.10.0);
-    // an older one starts over from the defaults and would lose this.
-    try {
-      const raw = localStorage.getItem("settings-storage");
-      const parsed = raw ? JSON.parse(raw) : { state: {}, version: 7 };
-      parsed.state = { ...(parsed.state ?? {}), markAsReadDelay: -1 };
-      localStorage.setItem("settings-storage", JSON.stringify(parsed));
-    } catch { /* checked after login */ }
-    const stats = { commits: 0, renders: 0 };
-    (window as unknown as { __perfGuard: typeof stats }).__perfGuard = stats;
-    // Function, class, forwardRef, memo and simple-memo components.
-    const COUNTED = new Set([0, 1, 11, 14, 15]);
-    type Fiber = { tag: number; flags: number; alternate: Fiber | null; child: Fiber | null; sibling: Fiber | null };
-    const walk = (fiber: Fiber | null) => {
-      for (let f = fiber; f; f = f.sibling) {
-        const prev = f.alternate;
-        // PerformedWork (1): the component's render function ran this commit.
-        if (COUNTED.has(f.tag) && (prev === null || (f.flags & 1) === 1)) stats.renders++;
-        // A subtree whose child list was not rebuilt bailed out entirely.
-        if (f.child && (prev === null || f.child !== prev.child)) walk(f.child);
-      }
-    };
-    const renderers = new Map<number, unknown>();
-    (window as unknown as { __REACT_DEVTOOLS_GLOBAL_HOOK__: unknown }).__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
-      supportsFiber: true,
-      renderers,
-      isDisabled: false,
-      inject(renderer: unknown) { const id = renderers.size + 1; renderers.set(id, renderer); return id; },
-      onCommitFiberRoot(_id: number, root: { current: Fiber }) { stats.commits++; try { walk(root.current.child); } catch { /* keep counting */ } },
-      onCommitFiberUnmount() {},
-      onPostCommitFiberRoot() {},
-      onScheduleFiberRoot() {},
-      checkDCE() {},
-    };
-  });
-  page.on("request", (req) => {
-    if (req.method() !== "POST" || !req.url().includes("/api/dev-jmap")) return;
-    try {
-      const calls = (JSON.parse(req.postData() || "{}").methodCalls || []) as [string][];
-      if (calls.length) requests.push(calls.map((c) => c[0]).join("+"));
-    } catch { /* not a JMAP call */ }
-  });
-}
-
-const LIST = '[data-tour="email-list"]';
-const VIEWER = '[data-tour="email-viewer"]';
 
 test("hot paths stay within their render and request budget", async ({ page }, testInfo) => {
   // testDir is this directory (playwright.config.ts); works as CJS and ESM.
@@ -92,17 +43,6 @@ test("hot paths stay within their render and request budget", async ({ page }, t
     return { commits: after.commits - before.commits, renders: after.renders - before.renders, requests: requests.slice() };
   };
 
-  const open = async (index: number) => {
-    const row = page.locator(`${LIST} [data-index="${index}"]`).first();
-    const id = (await row.innerText()).match(/#\d+/)?.[0];
-    await row.click();
-    await page.waitForFunction(({ sel, id }) => {
-      const v = document.querySelector(sel);
-      const frame = v?.querySelector("iframe") as HTMLIFrameElement | null;
-      const text = (v?.textContent ?? "") + (frame?.contentDocument?.body?.textContent ?? "");
-      return !!id && text.includes(id) && /Synthetic seed message|Lorem/.test(text);
-    }, { sel: VIEWER, id }, { timeout: 20_000 });
-  };
   const search = async (query: string) => {
     const input = page.locator('input[type="search"]').first();
     await input.fill(query);
@@ -120,7 +60,7 @@ test("hot paths stay within their render and request budget", async ({ page }, t
   };
 
   const runs: Record<string, Cost[]> = { open: [], search: [], "folder (first visit)": [], "folder (revisit)": [] };
-  for (const i of [1, 2, 3]) runs.open.push(await measure(() => open(i)));
+  for (const i of [1, 2, 3]) runs.open.push(await measure(() => openRow(page, i)));
   for (const q of ["incident", "review"]) {
     runs.search.push(await measure(() => search(q)));
     await clearSearch();

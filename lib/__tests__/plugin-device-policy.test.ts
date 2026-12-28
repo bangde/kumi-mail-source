@@ -8,21 +8,7 @@ import { EMPTY_POLICY_LAYERS, resolvePolicies, type PolicyLayer } from '@/lib/de
  * bundle, data and connected accounts. Tightening a policy must not do that.
  */
 
-vi.mock('@/lib/plugin-storage', () => ({
-  pluginStorage: {
-    saveCode: vi.fn().mockResolvedValue(undefined),
-    getCode: vi.fn().mockResolvedValue('code'),
-    codeIds: vi.fn().mockResolvedValue(['kept', 'refused-one']),
-    deleteCode: vi.fn().mockResolvedValue(undefined),
-    saveThemeCSS: vi.fn().mockResolvedValue(undefined),
-    getThemeCSS: vi.fn().mockResolvedValue(null),
-    deleteThemeCSS: vi.fn().mockResolvedValue(undefined),
-    savePreview: vi.fn().mockResolvedValue(undefined),
-    getPreview: vi.fn().mockResolvedValue(null),
-    deletePreview: vi.fn().mockResolvedValue(undefined),
-  },
-  fileStorage: { clearFiles: vi.fn().mockResolvedValue(undefined) },
-}));
+vi.mock('@/lib/plugin-storage', async () => (await import('./helpers/plugin-storage')).emptyPluginStorage({ getCode: async () => 'code', codeIds: async () => ['kept', 'refused-one'] }));
 vi.mock('@/lib/plugin-validator', () => ({ extractPlugin: vi.fn() }));
 vi.mock('@/lib/plugin-loader', () => ({
   loadPlugin: vi.fn().mockResolvedValue(undefined),
@@ -136,6 +122,8 @@ describe('tightening the policy destroys nothing', () => {
   it('a plugin the admin really removed still goes, with the policy on', async () => {
     setPolicy({ PluginsMode: 'allowlist', PluginAllowlist: ['kept'] });
     serve([]);
+    // An answer a refresh earlier said so too (lib/plugin-gone.ts).
+    localStorage.setItem('plugin-gone-seen', JSON.stringify({ 'refused-one': Date.now() - 2 * 60_000 }));
     await usePluginStore.getState().initializePlugins();
     expect(usePluginStore.getState().plugins.some((p) => p.id === 'refused-one')).toBe(false);
     expect(localStorage.getItem('plugin:refused-one:@acct:notes')).toBeNull();

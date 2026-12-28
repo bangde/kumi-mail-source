@@ -2,6 +2,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { JMAPClient } from '../client';
 import { CONCURRENT_REQUEST_RETRY_DELAYS_MS } from '../core/server-quirks';
 
+function clientWith(answers: Array<() => Response> = [], quirks?: { replayConcurrencyRefusals: boolean }) {
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) => (answers.shift() ?? (() => new Response('png bytes', { status: 200 })))());
+  vi.stubGlobal('fetch', fetch);
+  const client = JMAPClient.withBearer('https://mail.example.test', 'token', 'alice');
+  const fields = client as unknown as { downloadUrl: string; accountId: string; hooks: { quirks?: unknown } };
+  fields.downloadUrl = 'https://mail.example.test/d/{accountId}/{blobId}/{name}?accept={type}';
+  fields.accountId = 'a';
+  if (quirks) fields.hooks.quirks = quirks;
+  return { client, fetch };
+}
+
 // A message with more inline images than the server's maxConcurrentRequests
 // showed some of them blank: Stalwart refuses the surplus downloads with a
 // 400 limit error, and the download was not tried again. (#2071)
@@ -15,17 +26,6 @@ describe('a download the server refused for being one too many in parallel', () 
     JSON.stringify({ type: 'urn:ietf:params:jmap:error:limit', limit: 'maxConcurrentRequests', status: 400 }),
     { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
   );
-
-  function clientWith(answers: Array<() => Response>, quirks?: { replayConcurrencyRefusals: boolean }) {
-    const fetch = vi.fn(async () => (answers.shift() ?? (() => new Response('png bytes', { status: 200 })))());
-    vi.stubGlobal('fetch', fetch);
-    const client = JMAPClient.withBearer('https://mail.example.test', 'token', 'alice');
-    const fields = client as unknown as { downloadUrl: string; accountId: string; hooks: { quirks?: unknown } };
-    fields.downloadUrl = 'https://mail.example.test/d/{accountId}/{blobId}/{name}?accept={type}';
-    fields.accountId = 'a';
-    if (quirks) fields.hooks.quirks = quirks;
-    return { client, fetch };
-  }
 
   it('is replayed after a short wait', async () => {
     vi.useFakeTimers();
@@ -53,5 +53,81 @@ describe('a download the server refused for being one too many in parallel', () 
     const other = clientWith([() => new Response('{"type":"urn:ietf:params:jmap:error:notRequest"}', { status: 400 })]);
     await expect(other.client.fetchBlob('b1')).rejects.toThrow('Failed to fetch blob: 400');
     expect(other.fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** Only Chromium has navigator.userAgentData. */
+function asChromium() {
+  Object.defineProperty(navigator, 'userAgentData', { value: { brands: [] }, configurable: true });
+}
+
+/** The browser's cache isn't encrypted, and Stalwart lets it keep a download for a year. */
+describe('what the client fetches stays out of the HTTP cache', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete (navigator as { userAgentData?: unknown }).userAgentData;
+  });
+
+  const uncached = [[expect.any(String), expect.objectContaining({ cache: 'no-store' })]];
+
+  it('a blob, as attachments, inline images and previews use it', async () => {
+    const { client, fetch } = clientWith();
+    await client.fetchBlob('b1', 'photo.png', 'image/png');
+    expect(fetch.mock.calls).toEqual(uncached);
+  });
+
+  it('a blob in Chromium too', async () => {
+    asChromium();
+    const { client, fetch } = clientWith();
+    await client.fetchBlob('b1', 'photo.png', 'image/png');
+    expect(fetch.mock.calls).toEqual(uncached);
+  });
+
+  it('a raw message for an export or a move', async () => {
+    const { client, fetch } = clientWith();
+    await client.fetchBlobForTransfer('b2', 'a');
+    expect(fetch.mock.calls).toEqual(uncached);
+  });
+
+  it('bytes for a preview', async () => {
+    const { client, fetch } = clientWith();
+    await client.fetchBlobArrayBuffer('b3', 'report.pdf', 'application/pdf');
+    expect(fetch.mock.calls).toEqual(uncached);
+  });
+});
+
+/**
+ * Chromium keeps no answer to a fetch() POST in its HTTP cache, and a cache mode
+ * other than 'default' makes it skip its CORS preflight cache: with 'no-store'
+ * every API call to a server on another origin cost an OPTIONS round trip first.
+ */
+describe('an API call', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete (navigator as { userAgentData?: unknown }).userAgentData;
+  });
+
+  function apiClient() {
+    const seen: Array<{ method?: string; cache?: RequestCache }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      seen.push({ method: init?.method, cache: init?.cache });
+      return new Response(JSON.stringify({ methodResponses: [['Core/echo', {}, '0']], sessionState: 's' }), { status: 200 });
+    }));
+    const client = JMAPClient.withBearer('https://mail.example.test', 'token', 'alice');
+    (client as unknown as { apiUrl: string }).apiUrl = 'https://mail.example.test/api';
+    return { client, seen };
+  }
+
+  it('lets Chromium reuse its CORS preflight', async () => {
+    asChromium();
+    const { client, seen } = apiClient();
+    await client.requestNetworkOnly([['Core/echo', {}, '0']]);
+    expect(seen).toEqual([{ method: 'POST', cache: 'default' }]);
+  });
+
+  it('stays out of the HTTP cache in other browsers', async () => {
+    const { client, seen } = apiClient();
+    await client.requestNetworkOnly([['Core/echo', {}, '0']]);
+    expect(seen).toEqual([{ method: 'POST', cache: 'no-store' }]);
   });
 });

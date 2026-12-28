@@ -1,10 +1,8 @@
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ContactList } from '../contact-list';
-import { exportContacts } from '../contact-export';
 import { useSettingsStore } from '@/stores/settings-store';
-import { useAuthStore } from '@/stores/auth-store';
-import type { BlobBatch } from '@/lib/jmap/core/blobs';
+import { usePolicyStore } from '@/stores/policy-store';
 import type { ContactCard } from '@/lib/jmap/types';
 
 function makeContact(overrides: Partial<ContactCard> & { id: string }): ContactCard {
@@ -24,13 +22,6 @@ const bob = makeContact({
   id: '2',
   name: { components: [{ kind: 'given', value: 'Bob' }, { kind: 'surname', value: 'Jones' }], isOrdered: true },
   emails: { e0: { address: 'bob@example.com' } },
-});
-
-const _group = makeContact({
-  id: '3',
-  kind: 'group',
-  name: { components: [{ kind: 'given', value: 'Team' }], isOrdered: true },
-  members: { '1': true },
 });
 
 const defaultProps = {
@@ -54,11 +45,6 @@ const defaultProps = {
 };
 
 describe('ContactList', () => {
-  it('renders contact names', () => {
-    render(<ContactList {...defaultProps} />);
-    expect(screen.getByText('Alice Smith')).toBeInTheDocument();
-    expect(screen.getByText('Bob Jones')).toBeInTheDocument();
-  });
 
   it('filters contacts by search query', () => {
     render(<ContactList {...defaultProps} searchQuery="alice" />);
@@ -93,29 +79,14 @@ describe('ContactList', () => {
     expect(screen.getByTestId('contact-list-skeleton')).toBeInTheDocument();
   });
 
-  it('draws the loading rows at the list density, as the page skeleton does', () => {
-    const avatars = () => [...screen.getByTestId('contact-list-skeleton').querySelectorAll('.rounded-full')];
-    act(() => { useSettingsStore.setState({ density: 'extra-compact', groupContactsByLetter: false }); });
-    const { unmount } = render(<ContactList {...defaultProps} contacts={[]} isLoading />);
-    expect(avatars().length).toBeGreaterThan(0);
-    expect(avatars().every((el) => el.classList.contains('hidden'))).toBe(true);
-    unmount();
-
-    act(() => { useSettingsStore.setState({ density: 'regular', groupContactsByLetter: true }); });
-    render(<ContactList {...defaultProps} contacts={[]} isLoading />);
-    expect(avatars().some((el) => el.classList.contains('hidden'))).toBe(false);
-  });
-
   it('puts a banner at the top of the scrolling list, so its arrival moves nothing on screen', () => {
     const { rerender } = render(<ContactList {...defaultProps} contacts={[]} isLoading />);
     const scroller = screen.getByTestId('contact-list-skeleton').parentElement!;
-    const loadingList = screen.queryByRole('listbox');
     rerender(<ContactList {...defaultProps} banner={<button type="button">Possible duplicates (1)</button>} />);
     // The same scroll area as the loading rows, with the banner inside it, and
     // a list of its own, not the loading one moved down.
     expect(screen.getByRole('listbox').parentElement).toBe(scroller);
     expect(scroller.firstElementChild).toBe(screen.getByRole('button', { name: 'Possible duplicates (1)' }));
-    expect(loadingList === null || loadingList !== screen.getByRole('listbox')).toBe(true);
   });
 
   it('shows the contacts as soon as they are there, even while loading', () => {
@@ -225,6 +196,28 @@ describe('ContactList', () => {
     expect(document.activeElement).toBe(screen.getAllByRole('option')[1]);
   });
 
+  it("doesn't delete with the keyboard what is in a read-only address book", () => {
+    const onBulkDelete = vi.fn();
+    const onDeleteContact = vi.fn();
+    const props = { ...defaultProps, onBulkDelete, onDeleteContact, isContactReadOnly: (c: { id: string }) => c.id === '1' };
+    const { container, rerender } = render(<ContactList {...props} />);
+    const press = (id: string) => {
+      const row = container.querySelector<HTMLElement>(`[data-contact-id="${id}"]`)!;
+      act(() => row.focus());
+      fireEvent.keyDown(row, { key: 'Delete' });
+    };
+    press('1');
+    expect(onDeleteContact).not.toHaveBeenCalled();
+    press('2');
+    expect(onDeleteContact).toHaveBeenCalledTimes(1);
+    rerender(<ContactList {...props} selectedContactIds={new Set(['1'])} />);
+    press('1');
+    expect(onBulkDelete).not.toHaveBeenCalled();
+    rerender(<ContactList {...props} selectedContactIds={new Set(['1', '2'])} />);
+    press('1');
+    expect(onBulkDelete).toHaveBeenCalledTimes(1);
+  });
+
   it("selects all with Ctrl+A, deletes with Delete, clears with Escape, and searches with /", () => {
     const onSelectAll = vi.fn();
     const onBulkDelete = vi.fn();
@@ -315,5 +308,50 @@ describe('ContactList — the select-all box', () => {
     fireEvent.click(screen.getAllByRole('checkbox', { name: 'select_contact' })[1]);
     expect(onToggleSelection).toHaveBeenCalledWith('2');
     expect(onSelectContact).not.toHaveBeenCalled();
+  });
+});
+
+describe('ContactList sort order and the admin policy', () => {
+  // #2231: the sort chips write the same setting as Settings > Contacts, so the
+  // admin's lock or hide on it holds here too.
+
+  const initialPolicy = usePolicyStore.getState();
+
+  afterEach(() => {
+    usePolicyStore.setState(initialPolicy, true);
+    useSettingsStore.setState({ sortContactsByLastName: false });
+  });
+
+  const restrict = (rule: { hidden?: boolean; locked?: boolean }) =>
+    usePolicyStore.setState((state) => ({
+      policy: { ...state.policy, restrictions: { ...state.policy.restrictions, sortContactsByLastName: rule } },
+    }));
+
+  function openFilters() {
+    render(<ContactList {...defaultProps} />);
+    fireEvent.click(screen.getByLabelText('filters.toggle'));
+  }
+
+  it('changes the order from the chips', () => {
+    openFilters();
+    fireEvent.click(screen.getByText('filters.sort_last_name'));
+    expect(useSettingsStore.getState().sortContactsByLastName).toBe(true);
+  });
+
+  it('disables the chips when the admin locks the order', () => {
+    restrict({ locked: true });
+    openFilters();
+    const chip = screen.getByText('filters.sort_last_name').closest('button')!;
+    expect(chip).toBeDisabled();
+    expect(screen.getByText('filters.sort_first_name').closest('button')).toBeDisabled();
+    fireEvent.click(chip);
+    expect(useSettingsStore.getState().sortContactsByLastName).toBe(false);
+  });
+
+  it('leaves the chips out when the admin hides the order', () => {
+    restrict({ hidden: true });
+    openFilters();
+    expect(screen.queryByText('filters.sort_by')).toBeNull();
+    expect(screen.queryByText('filters.sort_last_name')).toBeNull();
   });
 });

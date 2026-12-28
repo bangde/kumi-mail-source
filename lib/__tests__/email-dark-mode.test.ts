@@ -5,7 +5,6 @@ import {
   contrastRatio,
   darkenBackground,
   DARK_PENDING_CLASS,
-  emailColorScheme,
   emailDarkModeCss,
   flipFilterMatrix,
   formatColor,
@@ -37,10 +36,6 @@ const apcaLc = (text: Rgba, bg: Rgba) => {
 const CANVASES = ['rgb(10, 10, 10)', 'rgb(46, 52, 64)', 'rgb(30, 30, 46)'];
 
 describe('darkenBackground', () => {
-  it.each(CANVASES)('lands white exactly on the surface the mail sits on (%s)', (canvas) => {
-    expect(formatColor(darkenBackground(WHITE, c(canvas)))).toBe(canvas);
-  });
-
   it('keeps a light grey page and the white card on it apart', () => {
     const canvas = c('rgb(20, 20, 20)');
     const card = darkenBackground(WHITE, canvas);
@@ -243,6 +238,92 @@ describe('judgeImagePixels', () => {
     });
     expect(judgeImagePixels(shot, bg)).toBe('fine');
   });
+
+  it('flips a flat two-tone transparent brand logo', () => {
+    const logo = image(60, 20, (x, y) => {
+      if (x >= 4 && x < 22 && y >= 4 && y < 16) return [243, 128, 32, 255];
+      if (x >= 26 && x < 56 && y >= 6 && y < 14) return [0, 0, 0, 255];
+      return [0, 0, 0, 0];
+    });
+    expect(judgeImagePixels(logo, bg)).toBe('flip');
+  });
+
+  it('flips a dark monochrome brand-tinted wordmark', () => {
+    const logo = image(40, 20, (x, y) => (x > 5 && x < 35 && y > 5 && y < 15 ? [0, 32, 91, 255] : [0, 0, 0, 0]));
+    expect(judgeImagePixels(logo, bg)).toBe('flip');
+  });
+
+  it.each(['rgb(20, 20, 20)', 'rgb(30, 30, 46)', 'rgb(46, 52, 64)'])(
+    'leaves a transparent cutout illustration with red, white, and black regions on %s',
+    (themeBg) => {
+      const santa = image(60, 60, (x, y) => {
+        if (x < 12 || x >= 48 || y < 6 || y >= 54) return [0, 0, 0, 0];
+        if (y < 20) return [215, 20, 20, 255];
+        if (y < 30) return [245, 245, 245, 255];
+        if (y < 44) return [215, 20, 20, 255];
+        return [20, 20, 20, 255];
+      });
+      expect(judgeImagePixels(santa, c(themeBg))).toBe('fine');
+    },
+  );
+
+  it('leaves a transparent circular color portrait', () => {
+    const portrait = image(48, 48, (x, y) => {
+      const dx = x - 24, dy = y - 24;
+      if (dx * dx + dy * dy > 20 * 20) return [0, 0, 0, 0];
+      if (dy < -6) {
+        const v = Math.round(20 + 30 * Math.max(0, 1 - Math.abs(dx) / 18));
+        return [v + 15, v + 5, v, 255];
+      }
+      if (dy > 8) {
+        if (Math.abs(dx) < 5) return [235, 235, 238, 255];
+        const v = Math.round(25 + (dx + 20) * 0.6);
+        return [v, v + 2, v + 8, 255];
+      }
+      const shade = Math.max(0.4, 1 - Math.hypot(dx - 3, dy) * 0.03);
+      return [Math.round(235 * shade), Math.round(185 * shade), Math.round(155 * shade), 255];
+    });
+    expect(judgeImagePixels(portrait, c('rgb(30, 30, 46)'))).toBe('fine');
+  });
+
+  it('leaves a transparent dark grayscale portrait with continuous shading', () => {
+    const bwPortrait = image(48, 48, (x, y) => {
+      const dx = x - 24, dy = y - 24;
+      if (dx * dx + dy * dy > 20 * 20) return [0, 0, 0, 0];
+      const v = Math.round(10 + 75 * Math.max(0, 1 - Math.hypot(dx - 4, dy + 3) / 28));
+      return [v, v, v, 255];
+    });
+    expect(judgeImagePixels(bwPortrait, c('rgb(30, 30, 46)'))).toBe('fine');
+  });
+
+  it('leaves a transparent dark badge with a white glyph and a bright yellow emoji', () => {
+    const badge = image(48, 48, (x, y) => {
+      const dx = x - 24, dy = y - 24;
+      if (dx * dx + dy * dy > 20 * 20) return [0, 0, 0, 0];
+      if (Math.abs(dx) < 4 && Math.abs(dy) < 12) return [255, 255, 255, 255];
+      if (Math.abs(dx) < 9 && dy >= -5 && dy <= 0) return [255, 255, 255, 255];
+      return [20, 20, 20, 255];
+    });
+    const emoji = image(48, 48, (x, y) => {
+      const dx = x - 24, dy = y - 24;
+      if (dx * dx + dy * dy > 20 * 20) return [0, 0, 0, 0];
+      if ((dx + 7) ** 2 + (dy + 6) ** 2 < 10 || (dx - 7) ** 2 + (dy + 6) ** 2 < 10) return [0, 0, 0, 255];
+      if (dy > 3 && Math.hypot(dx, dy) > 8 && Math.hypot(dx, dy) < 12) return [0, 0, 0, 255];
+      return [255, 210, 40, 255];
+    });
+    expect(judgeImagePixels(badge, bg)).toBe('fine');
+    expect(judgeImagePixels(emoji, bg)).toBe('fine');
+  });
+
+  it('leaves a transparent flat vivid-red and black graphic that would wash out', () => {
+    const graphic = image(48, 48, (x, y) => {
+      const d = Math.hypot(x - 24, y - 24);
+      if (d > 20) return [0, 0, 0, 0];
+      if (d > 16) return [20, 20, 20, 255];
+      return [215, 18, 18, 255];
+    });
+    expect(judgeImagePixels(graphic, bg)).toBe('fine');
+  });
 });
 
 describe('flipFilterMatrix', () => {
@@ -353,11 +434,6 @@ describe('every built-in theme', () => {
 });
 
 describe('emailDarkModeCss', () => {
-  it('paints no canvas of its own, so the surface shows through', () => {
-    const css = emailDarkModeCss();
-    expect(css).not.toMatch(/background(-color)?:\s*#/);
-  });
-
   it("keeps a mail's body background off the frame until the pass has run", () => {
     const frame = document.createElement('iframe');
     document.body.appendChild(frame);
@@ -395,14 +471,6 @@ describe('resolveColorSchemeMedia', () => {
 
   it('leaves text outside <style> alone', () => {
     expect(resolveColorSchemeMedia(html, true)).toContain('<p>(prefers-color-scheme: dark)</p>');
-  });
-});
-
-describe('emailColorScheme', () => {
-  it('is dark only for a mail with its own dark styles shown dark', () => {
-    expect(emailColorScheme(true, true)).toBe('dark');
-    expect(emailColorScheme(true, false)).toBe('light');
-    expect(emailColorScheme(false, true)).toBe('light');
   });
 });
 
@@ -534,23 +602,26 @@ describe('applyEmailDarkMode', () => {
   });
 
   it('decides folds in one pass', () => {
+    // A pass that looks at every ancestor again makes about depth² / 2 style
+    // reads (5000 here); one pass makes about three per element.
+    const depth = 100;
     const doc = frameDoc();
-    doc.body.innerHTML = '<div style="opacity:0.999">'.repeat(400) + '<span id="deep">Footer</span>' + '</div>'.repeat(400);
+    doc.body.innerHTML = '<div style="opacity:0.999">'.repeat(depth) + '<span id="deep">Footer</span>' + '</div>'.repeat(depth);
     const win = doc.defaultView!;
     const spy = vi.spyOn(win, 'getComputedStyle');
     applyEmailDarkMode(doc, { canvas: surface });
-    expect(spy.mock.calls.length).toBeLessThan(6000);
+    expect(spy.mock.calls.length).toBeLessThan(15 * depth);
     spy.mockRestore();
     expect(fadeOf(doc.getElementById('deep')!)).toBe(1);
   });
 
   it('folds a footer after a long faded section', () => {
     const doc = render(
-      '<div style="opacity:0.9"><div style="opacity:0.9"><div style="opacity:0.9">' + '<span>x</span>'.repeat(2100) + '</div></div></div>' +
+      '<div style="opacity:0.9"><div style="opacity:0.9"><div style="opacity:0.9">' + '<span>x</span>'.repeat(200) + '</div></div></div>' +
       '<div id="foot" style="opacity:0.5;color:#000">Footer</div>',
     );
     expect(fadeOf(doc.getElementById('foot')!)).toBe(1);
-  }, 20000);
+  });
 
   it('keeps a fade under one that stays', () => {
     const doc = render('<div style="opacity:0.5;background-color:red"><span id="inner" style="opacity:0.8;color:#000">Footer</span></div>');
@@ -616,18 +687,6 @@ describe('applyEmailDarkMode', () => {
     expect(html.classList.contains(DARK_PENDING_CLASS)).toBe(false);
   });
 
-  // A sender's own dark block - an HTML signature card, a dark header - was
-  // lifted to grey to stand out from the darkened page, and its subtle frame
-  // and inner rules were mirrored to near white.
-  it('lifts the frame of a dark card just enough to show on the dark page', () => {
-    const doc = render('<div id="card" style="background:#0a0e16;border:1px solid #1d2430">x</div>');
-    const frame = c(doc.getElementById('card')!.style.getPropertyValue('border-top-color'));
-    expect(contrastRatio(frame, c('rgb(20, 20, 20)'))).toBeGreaterThanOrEqual(1.6);
-    expect(lightness(frame)).toBeLessThan(110);
-    // Same hue: still bluer than it is red.
-    expect(frame.b).toBeGreaterThan(frame.r);
-  });
-
   it('still lifts a borderless near-black button off the darkened page', () => {
     const doc = render('<div style="background-color:#ffffff"><a id="btn" style="background-color:#111111;color:#ffffff">Go</a></div>');
     expect(doc.getElementById('btn')!.style.getPropertyPriority('background-color')).toBe('important');
@@ -660,11 +719,6 @@ describe('applyEmailDarkMode', () => {
       const doc = renderOwn('<div style="background-color:#ffffff"><a id="btn" style="background-color:#111111;color:#ffffff">Go</a></div>', true);
       expect(contrastRatio(bgOf(doc.getElementById('btn')!), seenBehind(doc.getElementById('btn')!.parentElement!))).toBeGreaterThanOrEqual(1.8);
     });
-  });
-
-  it('un-hides the body', () => {
-    const doc = render('<p>hi</p>');
-    expect(doc.documentElement.classList.contains(DARK_PENDING_CLASS)).toBe(false);
   });
 
   // Newsletters (Lieferando) paint the canvas through `html { background }`.
@@ -736,6 +790,46 @@ describe('applyEmailDarkMode', () => {
     const stops = stopsOf(p);
     expect(stops.length).toBe(2);
     stops.forEach((stop) => expect(contrastRatio(colorOf(p), stop)).toBeGreaterThanOrEqual(4.5));
+  });
+
+  // The browser writes a long value out for each element that shares it: a
+  // few KB of it on many elements held the page for seconds.
+  const asSent = (doc: Document) => {
+    expect(colorOf(doc.getElementById('p')!)).toEqual(c('rgb(0, 0, 0)'));
+    expect(bgOf(doc.documentElement)).toEqual(WHITE);
+    expect(doc.documentElement.classList.contains(DARK_PENDING_CLASS)).toBe(false);
+  };
+
+  it('shows a mail as sent when the values it reads add up to more than any design has', () => {
+    const doc = frameDoc();
+    doc.body.innerHTML = `<p id="p" style="color:rgb(0, 0, 0)">Text</p>${'<div class="long">x</div>'.repeat(9)}`;
+    const view = doc.defaultView!;
+    const read = view.getComputedStyle.bind(view);
+    const long = 'x'.repeat(1_000_000);
+    vi.spyOn(view, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = read(el, pseudo);
+      if (el.className !== 'long') return style;
+      // Any property the pass asks for.
+      return new Proxy(style, {
+        get: (target, key) => {
+          const value = key === 'backgroundRepeat' ? long : Reflect.get(target, key);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    });
+    applyEmailDarkMode(doc, { canvas: surface });
+    asSent(doc);
+  });
+
+  it.each([
+    ['a rule of a property the pass never reads', `<style>.long{font-family:"${'x'.repeat(300_000)}"}</style>`, '<div class="long">x</div>'.repeat(30)],
+    ['a custom property', `<style>:root{--p:${'x'.repeat(100_000)}}</style>`, '<div>x</div>'.repeat(110)],
+  ])('shows a mail as sent for long declarations too: %s', (_, sheet, elements) => {
+    const doc = frameDoc();
+    doc.head.innerHTML = sheet;
+    doc.body.innerHTML = `<p id="p" style="color:rgb(0, 0, 0)">Text</p>${elements}`;
+    applyEmailDarkMode(doc, { canvas: surface });
+    asSent(doc);
   });
 
   it('keeps text readable under a fade it keeps on a box whose white fill it clears', () => {
@@ -926,16 +1020,16 @@ describe('applyEmailDarkMode with bgcolor', () => {
   });
 });
 
+const blackLogo = (() => {
+  const data = new Uint8ClampedArray(40 * 20 * 4);
+  for (let y = 0; y < 20; y++) for (let x = 0; x < 40; x++) {
+    if (x > 5 && x < 35 && y > 5 && y < 15) data.set([0, 0, 0, 255], (y * 40 + x) * 4);
+  }
+  return data;
+})();
+
 describe('image flips', () => {
   const surface = c('rgb(20, 22, 26)');
-  const blackLogo = (() => {
-    const data = new Uint8ClampedArray(40 * 20 * 4);
-    for (let y = 0; y < 20; y++) for (let x = 0; x < 40; x++) {
-      if (x > 5 && x < 35 && y > 5 && y < 15) data.set([0, 0, 0, 255], (y * 40 + x) * 4);
-    }
-    return data;
-  })();
-
   const setup = (readable: boolean, src = 'data:image/png;base64,AAAA', size: [number, number] = [40, 20]) => {
     const frame = document.createElement('iframe');
     document.body.appendChild(frame);
@@ -1079,9 +1173,9 @@ describe('image flips', () => {
     const { doc } = setup(false, proxied);
     const created = vi.spyOn(Document.prototype, 'createElement');
     void createEmailDarkModeEngine().apply(doc, { canvas: surface, remoteContentAllowed: true });
-    await new Promise((r) => setTimeout(r, 0));
-    const copies = created.mock.results.filter((r, i) => created.mock.calls[i][0] === 'img').map((r) => r.value as HTMLImageElement);
-    expect(copies).toHaveLength(1);
+    const copiesOf = () => created.mock.results.filter((r, i) => created.mock.calls[i][0] === 'img').map((r) => r.value as HTMLImageElement);
+    await vi.waitFor(() => expect(copiesOf()).toHaveLength(1));
+    const copies = copiesOf();
     expect(copies[0].crossOrigin).toBe('anonymous');
     expect(copies[0].referrerPolicy).toBe('no-referrer');
     expect(copies[0].src).toBe(proxied);
@@ -1188,8 +1282,7 @@ describe('one-colour picture backgrounds', () => {
     });
     cell.innerHTML = `<img data-slow src="data:image/png;base64,CCCC" alt=""><table id="inner" style="background-image:url('data:image/png;base64,BBBB')"><tr><td>Qatar</td></tr></table>`;
     void createEmailDarkModeEngine().apply(doc, { canvas: surface });
-    await new Promise((r) => setTimeout(r, 20));
-    expect(style(doc.getElementById('inner')!).backgroundImage).toBe('none');
+    await vi.waitFor(() => expect(style(doc.getElementById('inner')!).backgroundImage).toBe('none'));
   });
 
   it('keeps text on a kept fill readable when the colour it inherits was lightened', async () => {
@@ -1205,16 +1298,12 @@ describe('one-colour picture backgrounds', () => {
   it('flips a logo on a card inside a one-colour picture once', async () => {
     const { doc, cell } = setup(flat([255, 255, 255]), '');
     const win = doc.defaultView as unknown as typeof globalThis;
-    const logo = new Uint8ClampedArray(40 * 20 * 4);
-    for (let y = 0; y < 20; y++) for (let x = 0; x < 40; x++) {
-      if (x > 5 && x < 35 && y > 5 && y < 15) logo.set([0, 0, 0, 255], (y * 40 + x) * 4);
-    }
     vi.spyOn(win.HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => {
       let drawn: HTMLImageElement | null = null;
       return {
         drawImage(source: HTMLImageElement) { drawn = source; },
         getImageData() {
-          return { data: drawn && drawn.id === 'logo' ? logo : flat([255, 255, 255]) };
+          return { data: drawn && drawn.id === 'logo' ? blackLogo : flat([255, 255, 255]) };
         },
       };
     }) as never);

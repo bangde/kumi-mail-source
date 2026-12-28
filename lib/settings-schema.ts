@@ -28,6 +28,7 @@ import {
 import { locales } from '@/i18n/routing';
 import { UNREAD_SECTION_SIZES } from '@/lib/unread-first';
 import { EVENT_LENGTHS } from '@/lib/calendar-event-length';
+import { COMPOSE_FONTS } from '@/lib/compose-fonts';
 import { MAPS_PROVIDER_NAMES, MAPS_PROVIDERS } from '@/lib/event-links';
 
 /** Which store holds the setting. */
@@ -59,7 +60,7 @@ export type SettingKind =
   /** A list of short words: trimmed, unique, no line breaks; lowercase when `lowercase` is set. */
   | { type: 'words'; max: number; maxLength: number; lowercase?: boolean }
   /** A list of ids from `options`, unique. */
-  | { type: 'list'; options: SettingOption[]; min?: number };
+  | { type: 'list'; options: SettingOption[] };
 
 export interface SettingSchemaEntry {
   key: string;
@@ -101,6 +102,10 @@ export const PAGE_GATES: Readonly<Partial<Record<SettingsSearchTab, keyof Featur
 /** ALL_HOVER_ACTIONS in stores/settings-state.ts, with their labelKey. */
 export const HOVER_ACTION_IDS = [
   ['delete', 'delete'], ['star', 'star'], ['markRead', 'mark_read'], ['archive', 'archive'], ['tag', 'tag'], ['spam', 'spam'],
+] as const;
+/** ALL_ATTACHMENT_ACTIONS in stores/settings-state.ts, with their labelKey. */
+export const ATTACHMENT_ACTION_IDS = [
+  ['download', 'download'], ['saveToFiles', 'save_to_files'], ['rename', 'rename'], ['copyAsFile', 'copy_as_file'],
 ] as const;
 /** MONTH_TIMED_EVENT_STYLES in stores/settings-state.ts. */
 export const MONTH_TIMED_EVENT_STYLE_IDS = ['bar', 'text', 'dot'] as const;
@@ -168,7 +173,7 @@ const ENTRIES: SettingSchemaEntry[] = [
     opts(`${AP}list_density.`, ['extra-compact', 'compact', 'regular', 'regular-no-avatars', 'comfortable'], { 'extra-compact': 'extra_compact', 'regular-no-avatars': 'regular_no_avatars' })),
   choice('interfaceLayout', 'appearance', `${AP}interface_layout.label`,
     opts(`${AP}interface_layout.`, ['default', 'mountain-view'], { 'mountain-view': 'mountain_view' })),
-  choice('mailLayout', 'appearance', `${EB}mail_layout.label`, opts(`${EB}mail_layout.`, ['split', 'focus', 'horizontal'])),
+  choice('mailLayout', 'appearance', `${EB}mail_layout.label`, opts(`${EB}mail_layout.`, ['split', 'focus', 'horizontal', 'wide'])),
   choice('toolbarPosition', 'appearance', `${AP}toolbar_position.label`,
     opts(`${AP}toolbar_position.`, ['top', 'below-subject'], { 'below-subject': 'below_subject' })),
   bool('showToolbarLabels', 'appearance', `${AP}toolbar_labels.label`),
@@ -177,7 +182,7 @@ const ENTRIES: SettingSchemaEntry[] = [
   bool('hideUnsubscribedFolders', 'organize', 'settings.folders.hide_unsubscribed.label'),
   bool('sidebarAccountSwitcher', 'appearance', `${AP}sidebar_account_switcher.label`),
   bool('showRailAccountList', 'appearance', `${AP}show_rail_account_list.label`),
-  bool('proInterface', 'appearance', `${AP}pro_interface.label`),
+  bool('proInterface', 'appearance', `${AP}interface_layout.tabs`),
   bool('enableUnifiedMailbox', 'appearance', `${AP}unified_mailbox.label`),
   bool('unifiedCrossAccount', 'appearance', `${AP}unified_mailbox.cross_account.label`, { gate: 'unifiedCrossAccountEnabled' }),
   bool('includeGroupInUnified', 'appearance', `${AP}unified_mailbox.include_group.label`),
@@ -203,6 +208,12 @@ const ENTRIES: SettingSchemaEntry[] = [
     opts('calendar.days.', [1, 6, 0], { 1: 'monday', 6: 'saturday', 0: 'sunday' })),
   choice('protocolOpenMode', 'general', 'protocol_handlers.protocol_open_mode_label',
     opts('protocol_handlers.protocol_open_mode_', ['new-tab', 'active-session'], { 'new-tab': 'new_tab', 'active-session': 'active_session' })),
+  choice('startApp', 'general', 'settings.start_app.label', [
+    { value: 'mail', label: 'settings.start_app.mail' },
+    { value: 'calendar', label: 'settings.start_app.calendar', gate: 'calendarEnabled' },
+    { value: 'contacts', label: 'settings.start_app.contacts', gate: 'contactsEnabled' },
+    { value: 'tasks', label: 'settings.start_app.tasks', gate: 'calendarTasksEnabled' },
+  ]),
   bool('showOnboardingOnNewDevices', 'general', 'tour.show_on_new_devices_title'),
 
   // --- Message list ---
@@ -267,6 +278,10 @@ const ENTRIES: SettingSchemaEntry[] = [
     opts(`${EB}attachment_click_action.`, ['preview', 'download'])),
   bool('attachmentImagePreviewsEnabled', 'reading', `${EB}attachment_image_previews.label`),
   bool('hideInlineImageAttachments', 'reading', `${EB}hide_inline_image_attachments.label`),
+  entry('attachmentActions', 'reading', `${EB}attachment_actions.label`, {
+    type: 'list',
+    options: ATTACHMENT_ACTION_IDS.map(([value, labelKey]) => ({ value, label: `${EB}attachment_actions.${labelKey}` })),
+  }),
   choice('filenameSpaceReplacement', 'reading', `${DL}spaces.label`, opts(`${DL}spaces.`, ['keep', 'underscore', 'dash'])),
   bool('filenameLowercase', 'reading', `${DL}lowercase.label`),
   bool('filenameStripDiacritics', 'reading', `${DL}strip_diacritics.label`),
@@ -311,6 +326,7 @@ const ENTRIES: SettingSchemaEntry[] = [
     { type: 'words', max: 50, maxLength: 40, lowercase: true }),
   bool('emptySubjectWarningEnabled', 'composing', `${EB}empty_subject_warning.label`),
   bool('placeholderWarningEnabled', 'composing', `${EB}placeholder_warning.label`),
+  bool('requireTlsDefault', 'composing', `${EB}require_tls.label`),
   bool('requestReadReceiptDefault', 'privacy', `${EB}request_read_receipt.label`),
   bool('requestDsnDefault', 'privacy', `${EB}request_dsn.label`),
   bool('archiveAfterReply', 'composing', `${EB}archive_after_reply.label`, { gate: 'archiveActionEnabled' }),
@@ -415,8 +431,10 @@ const ENTRIES: SettingSchemaEntry[] = [
   // "1.25×": formatted.
   choice('readAloudRate', 'accessibility', `${A}read_aloud_rate.label`, READ_ALOUD_RATES.map((value) => ({ value, label: null }))),
   // Only the fonts and sizes the page offers: a free CSS value must not reach the composer.
-  choice('composeFontFamily', 'accessibility', `${A}compose_font.label`,
-    opts(`${A}compose_font.`, ['', 'sans-serif', 'serif', 'monospace'], { '': 'default', 'sans-serif': 'sans', monospace: 'mono' })),
+  choice('composeFontFamily', 'accessibility', `${A}compose_font.label`, [
+    ...opts(`${A}compose_font.`, ['', 'sans-serif', 'serif', 'monospace'], { '': 'default', 'sans-serif': 'sans', monospace: 'mono' }),
+    ...COMPOSE_FONTS.map(({ name, stack }) => ({ value: stack, label: null, text: name })),
+  ]),
   choice('composeFontSize', 'accessibility', `${A}compose_size.label`, [
     { value: '', label: `${A}compose_size.default` },
     ...COMPOSE_FONT_SIZE_IDS.map((size) => ({ value: size, label: null, text: size })),
@@ -456,13 +474,15 @@ export const DENIED_SETTINGS: readonly string[] = [
   // A browser voice id the model can't know.
   'readAloudVoice',
   // Maps and lists keyed by server ids.
-  'allMailFolderIds', 'hiddenSharedMailAccounts', 'sharedMailAccountOrder', 'unifiedExcludedSharedAccounts', 'notificationMutes', 'hiddenCompanyCalendars', 'sharedCalendarColors', 'calendarVisibility',
+  'customUnifiedFolders', 'allMailFolderIds', 'hiddenSharedMailAccounts', 'sharedMailAccountOrder', 'unifiedExcludedSharedAccounts', 'notificationMutes', 'hiddenCompanyCalendars', 'sharedCalendarColors', 'sharedCollectionDefaults', 'calendarVisibility', 'birthdayAddressBooks',
   'folderIcons', 'folderCountModes', 'favoriteFolders', 'favoriteFolderNames', 'preferredIdentityIds', 'signatureSources', 'replyOnlyIdentities',
   // Saved search criteria can contain private text and belong to their account.
   'savedSearches',
   // App bookkeeping and UI state, not preferences.
   'onboardingCompleted', 'tourCompleted', 'emailKeywordsChoiceTracked', 'mvUnreadSectionCollapsed', 'mvEverythingElseCollapsed',
   'vacationCalendarBlocks', 'explicitSettings', 'proofreadingNoticeSeen',
+  // Trusts headers another account on the server can forge (Lite only).
+  'stalwartSpamHeaders',
   // Security, debugging and sync.
   'sessionTimeout', 'debugMode', 'debugCategories', 'settingsSyncDisabled',
   // Tags (they have their own keywords.* actions) and add-ons.
@@ -486,6 +506,11 @@ export const NOT_YET_SETTINGS: readonly string[] = [
   'writingLanguage', 'calendarNarrowWeekAllDays',
   // A plugin's print style: offered only while that plugin runs.
   'printTheme',
+  // Set where it is used: the table's header.
+  'tableColumns',
+  // Only a theme sets these, and what it lays over the settings (lib/theme-layout.ts).
+  'cardLines', 'desktopClicks', 'listHeader', 'quickFilter', 'topBar', 'statusBar', 'hideSingleTab', 'folderHeader', 'folderModes', 'railFolded', 'paneSizes', 'emptyPane', 'attachmentsBelow',
+  'messageMenuIcons', 'selectionSummary', 'composeInWindow', 'keySet', 'themeLayerId', 'ownLayout', 'themeOverrides',
 ];
 
 /** Line breaks, tabs and other control characters. */
@@ -533,7 +558,7 @@ export function isAllowedSettingValue(entry: SettingSchemaEntry, value: unknown)
         && value.every((word) => typeof word === 'string' && word.length >= 1 && word.length <= kind.maxLength
           && word === word.trim() && !CONTROL_CHARS.test(word) && (!kind.lowercase || word === word.toLowerCase()));
     case 'list':
-      return Array.isArray(value) && value.length >= (kind.min ?? 0) && isUniqueList(value)
+      return Array.isArray(value) && isUniqueList(value)
         && value.every((item) => kind.options.some((option) => option.value === item));
   }
 }

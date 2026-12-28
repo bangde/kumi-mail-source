@@ -11,30 +11,20 @@ const clients = vi.hoisted(() => ({
   made: [] as Array<{ refused?: (ms: number) => void }>,
 }));
 
-vi.mock('@/lib/jmap/client', () => {
-  class JMAPClient {
+vi.mock('@/lib/jmap/client', async () => {
+  const { JMAPClient } = await import('./helpers/login-client');
+  class Client extends JMAPClient {
     refused?: (ms: number) => void;
-    constructor(public serverUrl: string, public username: string) { clients.made.push(this); }
-    static withBearer(serverUrl: string, _token: string, username: string) { return new JMAPClient(serverUrl, username); }
-    static fromOfflineSession(serverUrl: string, username: string) { return new JMAPClient(serverUrl, username); }
+    constructor(serverUrl: string, username: string) { super(serverUrl, username); clients.made.push(this); }
+    static withBearer(serverUrl: string, _token: string, username: string) { return new this(serverUrl, username); }
+    static fromOfflineSession(serverUrl: string, username: string) { return new this(serverUrl, username); }
     async connect() { await clients.connect(this); }
-    getAuthHeader() { return 'Basic x'; }
-    onConnectionChange() {}
-    onRateLimit() {}
     onCredentialsRefused(callback: (ms: number) => void) { this.refused = callback; }
-    getRateLimitRemainingMs() { return 0; }
-    disconnect() {}
-    getUsername() { return this.username; }
     async getIdentities() { return []; }
-    supportsContacts() { return false; }
-    supportsPrincipals() { return false; }
-    supportsVacationResponse() { return false; }
-    supportsCalendars() { return false; }
-    supportsSieve() { return false; }
     getSharedAccounts() { return []; }
     getAccountInfo() { return undefined; }
   }
-  return { JMAPClient, generateMessageId: () => '<x@y>' };
+  return { JMAPClient: Client, generateMessageId: () => '<x@y>' };
 });
 
 const order = vi.hoisted(() => [] as string[]);
@@ -60,11 +50,11 @@ vi.mock('@/lib/offline/credentials-rejected', () => ({
 
 import { readRefusedLogins, CREDENTIALS_REFUSED_CONFIRM_MS, markWipePending, clearWipePending } from '@/lib/devices/wipe-state';
 
-// Fresh for each test: a sign-out leaves slots closing in the module for a while.
-let isEvicted: typeof import('@/lib/offline/state').isEvicted;
-let useOfflineStore: typeof import('@/lib/offline/state').useOfflineStore;
-let useAccountStore: typeof import('@/stores/account-store').useAccountStore;
-let useAuthStore: typeof import('@/stores/auth-store').useAuthStore;
+import { isEvicted, useOfflineStore } from '@/lib/offline/state';
+import { onAccountRemoved, useAccountStore } from '@/stores/account-store';
+import { useAuthStore } from '@/stores/auth-store';
+import * as nav from '@/lib/browser-navigation';
+import { clients as connectedClients, refusedAtConnect } from '@/stores/auth/connected-clients';
 
 const ALICE = 'alice@mail.example.test';
 const BOB = 'bob@mail.example.test';
@@ -77,10 +67,10 @@ function account(id: string, slot: number, authMode: 'basic' | 'oauth') {
 }
 
 /** How accounts leave: 'explicit' is what takes their data with it. */
-async function removalReasons(): Promise<string[]> {
-  const { onAccountRemoved } = await import('@/stores/account-store');
+let stopListening = () => {};
+function removalReasons(): string[] {
   const reasons: string[] = [];
-  onAccountRemoved((_id, reason) => { reasons.push(reason); });
+  stopListening = onAccountRemoved((_id, reason) => { reasons.push(reason); });
   return reasons;
 }
 
@@ -88,12 +78,11 @@ type Answer = (url: string, method: string) => Response | null;
 let answer: Answer;
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-beforeEach(async () => {
-  vi.resetModules();
-  ({ useOfflineStore, isEvicted } = await import('@/lib/offline/state'));
-  ({ useAccountStore } = await import('@/stores/account-store'));
-  ({ useAuthStore } = await import('@/stores/auth-store'));
-  const nav = await import('@/lib/browser-navigation');
+beforeEach(() => {
+  // One page load per test: no client is left from the test before.
+  stopListening();
+  connectedClients.clear();
+  refusedAtConnect.clear();
   localStorage.clear();
   sessionStorage.clear();
   order.length = 0;
@@ -110,14 +99,14 @@ beforeEach(async () => {
     const given = answer(url, init?.method ?? 'GET');
     if (given) return given;
     if (url.includes('/api/config')) return json(200, createConfig());
-    if (url.includes('/api/auth/session') && init?.method === 'PUT') return json(200, { serverUrl: 'https://mail.example.test', username: 'alice', password: 'p' });
+    if (url.includes('/api/auth/session') && init?.method === 'PUT') return json(200, { serverUrl: 'https://mail.example.test', username: url.includes('slot=1') ? 'bob' : 'alice', password: 'p' });
     if (url.includes('/api/auth/token') && init?.method === 'PUT') return json(200, { access_token: 't', expires_in: 3600 });
     return json(200, {});
   }));
   useOfflineStore.setState({ enabled: [] });
   useAuthStore.setState({ isAuthenticated: false, activeAccountId: null, client: null });
   useAccountStore.setState({ accounts: [], activeAccountId: null, defaultAccountId: null } as never);
-}, 60_000);
+});
 
 describe('a start', () => {
   beforeEach(() => {
@@ -177,7 +166,7 @@ describe('a login the server ended, at a start', () => {
   });
 
   it('invalid_grant fires the hook, for certain, and only hides the data', async () => {
-    const reasons = await removalReasons();
+    const reasons = removalReasons();
     useOfflineStore.setState({ enabled: [ALICE] });
     answer = (url, method) => (url.includes('/api/auth/token') && method === 'PUT' ? json(401, { error: 'invalid_grant' }) : null);
     await useAuthStore.getState().checkAuth();
@@ -233,7 +222,7 @@ describe('a login the server ended, at a switch', () => {
   });
 
   it('invalid_grant fires the hook and hides the account, keeping its data', async () => {
-    const reasons = await removalReasons();
+    const reasons = removalReasons();
     useOfflineStore.setState({ enabled: [ALICE, BOB] });
     answer = (url, method) => (url.includes('/api/auth/token') && method === 'PUT' ? json(401, { error: 'invalid_grant' }) : null);
     await useAuthStore.getState().switchAccount(BOB);
@@ -277,7 +266,7 @@ describe('a refusal with another account signed in', () => {
 
 describe('a login with no "Remember me", when the browser closed', () => {
   it('still takes its data with it: that was the choice on a shared computer', async () => {
-    const reasons = await removalReasons();
+    const reasons = removalReasons();
     useAccountStore.setState({ accounts: [{ ...account(ALICE, 0, 'basic'), rememberMe: false }], activeAccountId: ALICE, defaultAccountId: ALICE } as never);
     useAuthStore.setState({ activeAccountId: ALICE });
     useOfflineStore.setState({ enabled: [ALICE] });

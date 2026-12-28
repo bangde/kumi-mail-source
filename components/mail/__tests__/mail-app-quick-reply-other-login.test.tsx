@@ -178,13 +178,23 @@ describe('quick reply from the active login', () => {
     usePolicyStore.setState({ policy: DEFAULT_POLICY });
   });
 
+  it.each([[true, true], [false, undefined]])('requires secure delivery by default where the server takes it (%s) (#2265)', async (offered, requireTls) => {
+    useSettingsStore.setState({ requireTlsDefault: true } as never);
+    Object.assign(active, { supportsSubmissionExtension: (name: string) => offered && name === 'REQUIRETLS' });
+    await quickReply('See you there');
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect((sendEmail.mock.calls[0].at(-1) as { requireTls?: boolean }).requireTls).toBe(requireTls);
+    useSettingsStore.setState({ requireTlsDefault: false } as never);
+  });
+
   it('opens the composer instead of sending when the default label requires encryption', async () => {
     const label = { ...LABEL_PRESETS[0].list[0], requireEncryption: true };
     usePolicyStore.setState({ policy: { ...DEFAULT_POLICY, organisation: {
       ...DEFAULT_ORGANISATION_POLICY,
       labels: { ...DEFAULT_ORGANISATION_POLICY.labels, list: [label], defaultId: label.id },
     } } });
-    expect(await quickReply('See you there')).toBe(true);
+    // Not sent, and nothing left to do for the box: the text is in the composer.
+    expect(await quickReply('See you there')).toBeUndefined();
     expect(sendEmail).not.toHaveBeenCalled();
     expect(await screen.findByText('composer')).toBeTruthy();
     expect(useToastStore.getState().toasts.map(t => t.title)).toContain('classification.encryption_required');

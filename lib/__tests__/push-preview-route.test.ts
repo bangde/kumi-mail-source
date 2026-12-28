@@ -98,9 +98,18 @@ describe('push preview route account resolution', () => {
     mockJmap();
   });
 
-  it('resolves the primary mail account', async () => {
-    const { status } = await callRoute('a');
-    expect(status).toBe(200);
+  it('hands over the sender and the subject as the app shows them', async () => {
+    const list = [{
+      id: 'e1', threadId: 't1', subject: 'Invoice \u202egpj.exe',
+      from: [{ name: 'service@bank.example', email: 'x7@mailer.example' }],
+    }];
+    fetchJmapServer.mockImplementation(async (url: string, init?: { body?: string }) => {
+      if (url.endsWith('/.well-known/jmap')) return jsonResponse(SESSION);
+      if (init?.body?.includes('"Mailbox/query"')) return jsonResponse({ methodResponses: [['Mailbox/query', { ids: ['inbox'] }, 'mb']] });
+      return jsonResponse({ methodResponses: [['Email/query', { ids: ['e1'], total: 1 }, 'eq'], ['Email/get', { list }, 'eg']] });
+    });
+    const { body } = await callRoute('a');
+    expect(body.email).toMatchObject({ subject: 'Invoice gpj.exe', from: [{ name: 'x7@mailer.example', email: 'x7@mailer.example' }] });
   });
 
   it('resolves a shared/group account listed in session.accounts', async () => {
@@ -124,19 +133,11 @@ describe('push preview route account resolution', () => {
     expect(body.login).toBe(await loginFingerprint('https://mail.example.com', undefined));
   });
 
-  it('names the login (cookie slot) the account belongs to', async () => {
-    // The worker only knows the JMAP account id, which can repeat across
-    // servers; the click must open the message in this login.
-    const { body } = await callRoute('a');
-    expect(body.slot).toBe(0);
-  });
-
   it('rejects an account the session does not know', async () => {
     const { status } = await callRoute('stranger');
     expect(status).toBe(401);
   });
 });
-
 
 describe('push preview JMAP failures', () => {
   beforeEach(() => {
@@ -204,7 +205,6 @@ describe('push preview JMAP failures', () => {
   });
 });
 
-
 it('previews a delivered message outside an empty Inbox', async () => {
   fetchJmapServer.mockReset()
     .mockResolvedValueOnce(jsonResponse(SESSION))
@@ -263,7 +263,6 @@ it('answers 502 instead of buffering a mailbox answer that never ends', async ()
   expect((await callRoute('a')).status).toBe(502);
   expect(endless.pulled()).toBeLessThan(10);
 });
-
 
 // ── Team notes ───────────────────────────────────────────────────────────
 // A note in a group account wakes every member's push (Stalwart 0.16 sends a

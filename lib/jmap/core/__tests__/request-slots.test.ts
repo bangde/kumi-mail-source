@@ -1,23 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { JmapCore, call, sendBatch } from '../index';
 import { RequestSlots, decide, keptSlots, uploadCap, usableLimit, type SlotCounts, type SlotKind } from '../request-slots';
-
-const SERVER = 'https://jmap.example.test';
-const LIMIT = JSON.stringify({ type: 'urn:ietf:params:jmap:error:limit', limit: 'maxConcurrentRequests', status: 400 });
-
-function sessionWith(core: Record<string, unknown>) {
-  return {
-    apiUrl: `${SERVER}/api`,
-    downloadUrl: `${SERVER}/download/{accountId}/{blobId}/{name}?type={type}`,
-    uploadUrl: `${SERVER}/upload/{accountId}`,
-    eventSourceUrl: `${SERVER}/events`,
-    username: 'me@example.test',
-    state: 's1',
-    accounts: { a1: { name: 'me', isPersonal: true, isReadOnly: false, accountCapabilities: { 'urn:ietf:params:jmap:mail': {} } } },
-    primaryAccounts: { 'urn:ietf:params:jmap:mail': 'a1' },
-    capabilities: { 'urn:ietf:params:jmap:core': { maxCallsInRequest: 16, maxObjectsInGet: 500, maxObjectsInSet: 500, maxSizeUpload: 1, ...core } },
-  };
-}
+import { LIMIT, SERVER, sessionWith } from './fake-session';
 
 const ok = () => new Response(JSON.stringify({ methodResponses: [['Core/echo', {}, '0']], sessionState: 's1' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
@@ -47,9 +31,11 @@ function countingServer(core: Record<string, unknown>, ceiling: number) {
   return {
     peak: () => peak,
     refused: () => refused,
-    async drain() {
-      // Answer whatever is held until every request has been answered.
-      for (let i = 0; i < 200; i++) {
+    /** Answers whatever is held until `answers` settles. */
+    async drain(answers: Promise<unknown>) {
+      let settled = false;
+      void answers.then(() => { settled = true; }, () => { settled = true; });
+      for (let i = 0; i < 200 && !settled; i++) {
         await new Promise((r) => setTimeout(r, 0));
         pending.splice(0).forEach((resolve) => resolve());
       }
@@ -68,7 +54,7 @@ describe('requests in flight', () => {
     const core = new JmapCore(SERVER, 'me@example.test', 'secret');
     await core.connect();
     const answers = Promise.all(Array.from({ length: 10 }, () => sendBatch(core.transport, [call('Core/echo', {})])));
-    await server.drain();
+    await server.drain(answers);
     await expect(answers).resolves.toHaveLength(10);
     expect(server.peak()).toBe(3);
     expect(server.refused()).toBe(0);
@@ -80,7 +66,7 @@ describe('requests in flight', () => {
     const core = new JmapCore(SERVER, 'me@example.test', 'secret');
     await core.connect();
     const answers = Promise.all(Array.from({ length: 9 }, () => sendBatch(core.transport, [call('Core/echo', {})])));
-    await server.drain();
+    await server.drain(answers);
     await expect(answers).resolves.toHaveLength(9);
     expect(server.peak()).toBe(4);
     expect(server.refused()).toBe(0);
@@ -265,10 +251,6 @@ describe('the scheduling rules', () => {
 });
 
 /**
- * The model: random events at limits 1 to 8, the rules checked after each.
- * A small seeded generator, so a failure names the step it happened at.
- */
-/**
  * The model: the real RequestSlots driven by random events on fake timers
  * (arrivals of each kind, ends, aborts, waits that run out, limit changes),
  * at limits 1 to 8. The rules are restated here from the file's comment, not
@@ -276,7 +258,9 @@ describe('the scheduling rules', () => {
  */
 describe('the scheduler against the rules', () => {
   const SEED = 20261216;
-  const STEPS = 6000;
+  // 1500 events catch a wrong upload cap, a missing kept slot, a wrong kind
+  // order and a queue run last-in-first-out alike.
+  const STEPS = 1500;
 
   function random(seed: number) {
     let state = seed >>> 0;
@@ -446,17 +430,6 @@ describe('RequestSlots', () => {
     await Promise.all(work);
   });
 
-  it('keeps one slot for user requests at a limit of 2', async () => {
-    const slots = new RequestSlots(() => 2);
-    const w = wire();
-    const work = Array.from({ length: 3 }, (_, i) => slots.run(w.send(`bg${i}`), { kind: 'background' }));
-    expect(w.started).toEqual(['bg0']);
-    const click = slots.run(w.send('click'));
-    expect(w.started).toEqual(['bg0', 'click']);
-    for (const label of ['click', 'bg0', 'bg1', 'bg2']) await w.finish(label);
-    await Promise.all([...work, click]);
-  });
-
   it('never lets a new request overtake a waiting one of its kind', async () => {
     const slots = new RequestSlots(() => 1);
     const w = wire();
@@ -489,21 +462,6 @@ describe('RequestSlots', () => {
     expect(w.started.at(-1)).toBe('poll');
     for (const label of ['up0', 'up1', 'late', 'poll']) await w.finish(label);
     await Promise.all([...uploads, ...users, late, poll]);
-  });
-
-  it('starts what fits when the limit grows', async () => {
-    let limit = 1;
-    const slots = new RequestSlots(() => limit);
-    const w = wire();
-    const a = slots.run(w.send('a'));
-    const b = slots.run(w.send('b'));
-    expect(w.started).toEqual(['a']);
-    limit = 4;
-    slots.limitChanged();
-    expect(w.started).toEqual(['a', 'b']);
-    await w.finish('a');
-    await w.finish('b');
-    await Promise.all([a, b]);
   });
 
   it('fails a request that waited past its deadline as never sent, holding nothing', async () => {

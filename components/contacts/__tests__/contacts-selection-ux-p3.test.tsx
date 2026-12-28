@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContactCard } from '@/lib/jmap/types';
 import type { IJMAPClient } from '@/lib/jmap/client-interface';
@@ -8,12 +8,7 @@ import type { IJMAPClient } from '@/lib/jmap/client-interface';
 
 const mailto = vi.hoisted(() => ({ save: vi.fn() }));
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), back: vi.fn() }),
-  useParams: () => ({ locale: 'en' }),
-  usePathname: () => '/en/contacts',
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock('next/navigation', async () => (await import('./helpers/page-mocks')).contactsRoute());
 vi.mock('@/lib/protocol-handlers/session', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   savePendingMailto: mailto.save,
@@ -24,12 +19,7 @@ vi.mock('@/components/layout/sidebar-apps-modal', () => ({ SidebarAppsModal: () 
 vi.mock('@/components/layout/inline-app-view', () => ({ InlineAppView: () => null }));
 vi.mock('@/components/layout/mv-top-bar', () => ({ MvTopBar: () => null }));
 vi.mock('@/components/plugins/app-top-banner-slot', () => ({ AppTopBannerSlot: () => null }));
-vi.mock('@/hooks/use-sidebar-apps', () => ({
-  useSidebarApps: () => ({
-    showAppsModal: false, inlineApp: null, handleManageApps: vi.fn(),
-    handleInlineApp: vi.fn(), closeInlineApp: vi.fn(), closeAppsModal: vi.fn(),
-  }),
-}));
+vi.mock('@/hooks/use-sidebar-apps', async () => (await import('./helpers/page-mocks')).noSidebarApps());
 
 import { ContactsApp } from '../contacts-app';
 import { ContactList } from '../contact-list';
@@ -67,6 +57,8 @@ beforeEach(() => {
   mailto.save.mockClear();
 });
 afterEach(() => {
+  // Unmount first: signed out, the page would draw its whole loading skeleton.
+  cleanup();
   act(() => {
     useAuthStore.setState({ isAuthenticated: false, client: null });
     useContactStore.setState({ contacts: [], selectedContactId: null, selectedContactIds: new Set() });

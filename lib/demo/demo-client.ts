@@ -3,7 +3,7 @@ import type { BlobBatch } from '@/lib/jmap/core/blobs';
 import type { FileNameRules } from '@/lib/file-name-rules';
 import type { JmapResponse } from '@/lib/jmap/core/protocol';
 import type { AccountInfo, Attachment, Email, Mailbox, Principal, ShareNotification, CalendarEventNotification, CalendarParticipantIdentity, CollectionChanges } from '@/lib/jmap/types';
-import type { StateChange, AccountStates } from '@/lib/jmap/core/protocol';
+import type { StateChange } from '@/lib/jmap/core/protocol';
 import { getDemoData, type DemoData, type DemoProfile } from './demo-data';
 import { generateDemoId } from './demo-utils';
 import { ALICE, BOB, SARAH, PRIYA, LISA, SUPPORT } from './fixtures/people';
@@ -68,9 +68,7 @@ export class DemoJMAPClient implements IJMAPClient {
   private readonly domains;
   private readonly data: DemoData;
   private readonly profile: DemoProfile;
-  private connectionCallback: ((connected: boolean) => void) | null = null;
   private stateChangeCallback: ((change: StateChange) => void) | null = null;
-  private lastStates: AccountStates = {};
   private incomingTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(profile: DemoProfile = 'work') {
@@ -129,7 +127,6 @@ export class DemoJMAPClient implements IJMAPClient {
 
   disconnect(): void {
     this.stopIncomingEmailTimer();
-    this.connectionCallback = null;
     this.stateChangeCallback = null;
   }
 
@@ -212,6 +209,8 @@ export class DemoJMAPClient implements IJMAPClient {
   getClientKind(): ClientKind { return 'demo'; }
   // No deltas, no list-row attachment chips, no message files to open.
   hasClientFeature(_feature: ClientFeature): boolean { return false; }
+  isPushStreamLive(): boolean { return false; }
+  getKnownState(): string | undefined { return undefined; }
   async getEmailChanges(): Promise<CollectionChanges | null> { return null; }
   async getEmailAttachments(): Promise<Map<string, Attachment[]>> { return new Map(); }
   async parseEmailBlob(): Promise<Email | null> { return null; }
@@ -251,7 +250,7 @@ export class DemoJMAPClient implements IJMAPClient {
   async setDefaultParticipantIdentity(): Promise<void> {}
   async getAccountOwners(): Promise<Record<string, Principal>> { return {}; }
   async getDraftThreads(): Promise<Record<string, string> | undefined> { return undefined; }
-  async getAllMailboxesWithState(): Promise<{ mailboxes: Mailbox[]; states: Record<string, string> }> {
+  async getAllMailboxesWithState(_options?: { includeQuota?: boolean }): Promise<{ mailboxes: Mailbox[]; states: Record<string, string>; quota?: StorageQuota | null }> {
     return { mailboxes: await this.getAllMailboxes(), states: {} };
   }
   async getMailboxesByIds(ids: string[], accountId?: string): Promise<Mailbox[]> {
@@ -274,13 +273,11 @@ export class DemoJMAPClient implements IJMAPClient {
   closePushNotifications(): void { /* no-op in demo */ }
   // Demo changes arrive through the state-change callback, not a live stream.
   hasSSEStream(): boolean { return false; }
-  onConnectionChange(callback: (connected: boolean) => void): void { this.connectionCallback = callback; }
+  onConnectionChange(): void { /* no-op in demo */ }
   onRateLimit(): void { /* no-op in demo */ }
   isRateLimited(): boolean { return false; }
   getRateLimitRemainingMs(): number { return 0; }
   onStateChange(callback: (change: StateChange) => void): void { this.stateChangeCallback = callback; }
-  getLastStates(): AccountStates { return { ...this.lastStates }; }
-  setLastStates(states: AccountStates): void { this.lastStates = { ...states }; }
 
   // PushSubscription endpoints have no meaning in demo mode - the demo client
   // never makes real network calls so there's nothing for the relay to push to.

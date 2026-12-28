@@ -1,27 +1,27 @@
+import { whenIdle } from '@/lib/when-idle';
 import { matchSurface } from '@/lib/deep-links';
 import { JMAPClient } from '@/lib/jmap/client';
 import type { IJMAPClient } from '@/lib/jmap/client-interface';
-import { useContactStore } from '@/stores/contact-store';
-import { useVacationStore } from '@/stores/vacation-store';
-import { restoreCalendarViewSetAside, useCalendarStore } from '@/stores/calendar-store';
-import { useFilterStore } from '@/stores/filter-store';
+import { restoreCalendarViewSetAside } from '@/stores/calendar/persisted-cleanup';
+import { currentStoreEpoch } from '@/lib/store-epoch';
 import { useAccountStore, type AccountEntry } from '@/stores/account-store';
 import { debug } from '@/lib/debug';
 import { generateAccountId } from '@/lib/account-utils';
 import { notifyParent } from '@/lib/iframe-bridge';
-import { snapshotAccount, clearAllStores } from '@/lib/account-state-manager';
+import { getRegisteredAccountStore, snapshotAccount, clearAllStores } from '@/lib/account-state-manager';
 import type { Identity } from '@/lib/jmap/types';
 import { authHooks } from '@/lib/plugin-hooks';
 import { checkStoreOwner } from '@/lib/offline/state';
 import { toAsciiEmail } from '@/lib/idn';
+import { generateUUID } from '@/lib/uuid';
 import { readSignInTarget } from '@/lib/auth/parked-sign-in';
 import type { AuthState, AuthSet, AuthGet } from './types';
 import { clearSlotCredentials, waitForCredentialCleanup, syncStalwartAuthContext, signedInAtForSlot } from './slot-credentials';
 import { clients, holdClient } from './connected-clients';
 import { bindClientStatusHandlers } from './client-events';
 import { syncAccountDisplayName, type OrderedIdentities, orderIdentities, storeIdentities, resumeSettingsSync, identityFields } from './identities';
-import { scheduleRefresh } from './refresh-schedule';
-import { buildServerIdentifiers, signInTarget, slotHolder, verifySignInTarget } from './session-ownership';
+import { clearRefreshTimer, scheduleRefresh } from './refresh-schedule';
+import { buildServerIdentifiers, mailboxOwner, lastSignInSlot, noteSlotSignIn, signInTarget, slotHolder, storedSlotOwner, verifySignInTarget } from './session-ownership';
 
 /** The rest of every sign-in once its client is connected. */
 
@@ -68,41 +68,72 @@ export function signedInState(
  */
 export function initializeFeatureStores(client: IJMAPClient): void {
   const surface = typeof window === 'undefined' ? null : matchSurface(window.location.pathname)?.surface ?? null;
-  const unlessOn = (...surfaces: string[]) => ({ background: !surfaces.includes(surface ?? '') });
-  if (client.supportsContacts()) {
-    const contactStore = useContactStore.getState();
-    contactStore.setSupportsSync(true);
-    contactStore.fetchAddressBooks(client, unlessOn('contacts')).catch((err) => debug.error('Failed to fetch address books:', err));
-    contactStore.fetchContacts(client, unlessOn('contacts')).catch((err) => debug.error('Failed to fetch contacts:', err));
+  const isBackgroundFor = (...surfaces: string[]) => !surfaces.includes(surface ?? '');
+  const epoch = currentStoreEpoch();
+
+  const tasks: Array<{
+    key: string;
+    needed: boolean;
+    background: boolean;
+    load: () => Promise<unknown>;
+  }> = [
+    {
+      key: 'contact',
+      needed: client.supportsContacts() || client.supportsPrincipals(),
+      background: isBackgroundFor('contacts'),
+      load: () => import('@/stores/contact-store'),
+    },
+    {
+      key: 'vacation',
+      needed: client.supportsVacationResponse(),
+      background: isBackgroundFor('settings'),
+      load: () => import('@/stores/vacation-store'),
+    },
+    {
+      key: 'calendar',
+      needed: client.supportsCalendars(),
+      background: isBackgroundFor('calendar', 'tasks'),
+      load: () => import('@/stores/calendar-store'),
+    },
+    {
+      key: 'filter',
+      needed: client.supportsSieve(),
+      background: true,
+      load: () => import('@/stores/filter-store'),
+    },
+  ];
+
+  const deferred: typeof tasks = [];
+  for (const task of tasks) {
+    const registered = getRegisteredAccountStore(task.key);
+    if (registered?.initFeature) {
+      registered.initFeature(client, task.background);
+      continue;
+    }
+    if (task.needed) {
+      deferred.push(task);
+    }
+  }
+
+  if (deferred.length === 0) return;
+
+  const runDeferred = () => {
+    if (currentStoreEpoch() !== epoch) return;
+    for (const task of deferred) {
+      void task.load().then(() => {
+        if (currentStoreEpoch() !== epoch) return;
+        getRegisteredAccountStore(task.key)?.initFeature?.(client, task.background);
+      }).catch((err) => debug.error(`Failed to initialize ${task.key} store:`, err));
+    }
+  };
+
+  // On mail boot, defer dynamic imports of non-mail stores until after initial
+  // paint/idle so mail list chunks and rendering never contend with calendar,
+  // contacts, vacation or filter code.
+  if (typeof window !== 'undefined' && (surface === null || surface === 'mail')) {
+    whenIdle(runDeferred, { timeout: 1000, otherwise: 150 });
   } else {
-    useContactStore.getState().setSupportsSync(false);
-  }
-
-  // Directory (RFC 9670 principals) is independent of contacts support and only
-  // works when the server allows directory queries; populates recipient
-  // autocomplete with other users on the server.
-  if (client.supportsPrincipals()) {
-    useContactStore.getState().fetchDirectory(client).catch((err) => debug.error('Failed to fetch directory:', err));
-  }
-
-  const vacationStore = useVacationStore.getState();
-  if (client.supportsVacationResponse()) {
-    vacationStore.setSupported(true);
-    vacationStore.fetchVacationResponse(client, undefined, unlessOn('settings')).catch((err) => debug.error('Failed to fetch vacation response:', err));
-  } else {
-    vacationStore.setSupported(false);
-  }
-
-  if (client.supportsCalendars()) {
-    const calendarStore = useCalendarStore.getState();
-    calendarStore.setSupported(true);
-    calendarStore.fetchCalendars(client, unlessOn('calendar', 'tasks')).catch((err) => debug.error('Failed to fetch calendars:', err));
-  }
-
-  if (client.supportsSieve()) {
-    const filterStore = useFilterStore.getState();
-    filterStore.setSupported(true);
-    filterStore.fetchFilters(client).catch((err) => debug.error('Failed to fetch filters:', err));
+    runDeferred();
   }
 }
 
@@ -140,10 +171,11 @@ export async function adoptProviderSession(
   const { serverUrl, accessToken, expiresIn, remember, slot } = session;
   const emailStore = startEmailStoreLoad();
   const typed = session.typedUsername ? toAsciiEmail(session.typedUsername) : '';
+  // Unknown until the session names it. A renewal without it would be the active account's.
   let boundAccountId: string | undefined;
   const target = signInTarget(serverUrl, readSignInTarget());
   await waitForCredentialCleanup(slot);
-  const client = JMAPClient.withBearer(serverUrl, accessToken, typed, () => get().refreshAccessToken({ accountId: boundAccountId }), expiresIn);
+  const client = JMAPClient.withBearer(serverUrl, accessToken, typed, async () => (boundAccountId ? get().refreshAccessToken({ accountId: boundAccountId }) : null), expiresIn);
   await client.connect();
 
   const jmapUsername = client.getUsername();
@@ -216,6 +248,8 @@ interface SessionActivation {
   /** The access token of a sign-in that renews it. */
   token: { accessToken: string; expiresIn: number } | null;
   emailStore: EmailStoreLoad;
+  /** The write that keeps a password or pasted token for the next visit (persistSession), when there is one. */
+  sessionWrite?: Promise<boolean> | null;
 }
 
 /**
@@ -229,8 +263,12 @@ export async function activateSession(
   get: AuthGet,
   session: SessionActivation,
 ): Promise<void> {
-  const { client, serverUrl, username, accountId, cookieSlot, authMode, rememberMe, providerSession, target, token } = session;
+  const { client, serverUrl, username, accountId, cookieSlot, authMode, rememberMe, providerSession, target, token, sessionWrite } = session;
   const accountStore = useAccountStore.getState();
+
+  // The account may have run on renewed tokens until now. The server drops
+  // its refresh token with this sign-in, so a renewal would only be refused.
+  if (!token) clearRefreshTimer(accountId);
 
   // Before anything is loaded for the new account, or it would be snapshotted
   // as the previous account's.
@@ -246,7 +284,11 @@ export async function activateSession(
     session.identities instanceof Promise
       ? session.identities.then((raw) => orderIdentities(raw, username))
       : session.identities,
-    syncStalwartAuthContext(serverUrl, username, client.getAuthHeader(), cookieSlot),
+    // The routes that issue tokens cleared the slot themselves, but for the
+    // remembered session of an earlier sign-in.
+    syncStalwartAuthContext(serverUrl, username, client.getAuthHeader(), cookieSlot, authMode === 'oauth'
+      ? { tokenSignIn: true }
+      : { newSignIn: true, sessionKept: !!sessionWrite }),
   ]);
 
   await checkStoreOwner(accountId, client.getAccountId(), serverUrl);
@@ -254,6 +296,7 @@ export async function activateSession(
   // Only once the sign-in may go ahead: the identity store never holds this
   // account's identities while another account is named active.
   const { primaryIdentity } = storeIdentities(identities);
+  const replacedClient = clients.get(accountId);
   holdClient(accountId, client);
   bindClientStatusHandlers(client, set, get, accountId);
 
@@ -270,6 +313,11 @@ export async function activateSession(
   // After the clear above, which would otherwise reset the new account's
   // feature flags and drop the loads just started (#1618).
   initializeFeatureStores(client);
+
+  // The slot the account has had until now. Another tab may have given it to
+  // another account, which only the stored list knows, until it is written below.
+  const earlierSlot = lastSignInSlot(accountId) ?? accountStore.getAccountById(accountId)?.cookieSlot;
+  const earlierSlotTaken = earlierSlot !== undefined && storedSlotOwner(earlierSlot, accountId) === 'other';
 
   // addAccount updates an existing entry's sign-in fields and keeps its slot.
   // It refuses a new one past the account limit: the client held for it goes.
@@ -291,7 +339,7 @@ export async function activateSession(
     if (clients.get(accountId) === client) clients.delete(accountId);
     client.disconnect();
     // What the sign-in wrote to its slot goes too, unless an account owns it.
-    if (!slotHolder(cookieSlot)) void clearSlotCredentials(cookieSlot, true);
+    if (!slotHolder(cookieSlot)) void clearSlotCredentials(cookieSlot);
     throw error;
   }
   // The cookies' slot is the source of truth: a new entry's slot may disagree
@@ -302,8 +350,15 @@ export async function activateSession(
   accountStore.updateAccount(accountId, {
     cookieSlot,
     providerSession,
+    signInId: generateUUID(),
     ...(serverIdentifiers.length > 0 ? { serverIdentifiers } : {}),
+    mailboxOwner: mailboxOwner(client),
   });
+  // What the account left in its earlier slot is no one's now: signing out
+  // wouldn't clear it, and the next person here could open it.
+  if (earlierSlot !== undefined && earlierSlot !== cookieSlot && !earlierSlotTaken && !slotHolder(earlierSlot)) {
+    void clearSlotCredentials(earlierSlot, { accountMoved: true });
+  }
   accountStore.setActiveAccount(accountId);
   void syncAccountDisplayName(accountId, client, primaryIdentity?.name);
 
@@ -314,9 +369,18 @@ export async function activateSession(
     tokenExpiresAt: token ? Date.now() + token.expiresIn * 1000 : null,
   });
 
+  // The context above left the slot's remembered session to that write. It
+  // failed: what is there is an earlier account's, for a reload to open.
+  void sessionWrite?.then((kept) => {
+    if (kept || clients.get(accountId) !== client) return;
+    return syncStalwartAuthContext(serverUrl, username, client.getAuthHeader(), cookieSlot, { newSignIn: true });
+  });
+  if (replacedClient !== client) replacedClient?.disconnect();
+
   if (token) {
     scheduleRefresh(token.expiresIn, () => get().refreshAccessToken({ accountId }), accountId);
   }
-  resumeSettingsSync(set, { id: accountId, username, serverUrl });
+  void resumeSettingsSync(set, { id: accountId, username, serverUrl });
   notifySignedIn(get());
+  noteSlotSignIn(accountId);
 }

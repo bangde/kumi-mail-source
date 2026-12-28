@@ -29,7 +29,10 @@ describe.each(notices)('%s', (_name, notice) => {
     expect(row).not.toBeNull();
     const icon = row.firstElementChild as SVGElement;
     expect(icon.tagName.toLowerCase()).toBe('svg');
-    expect(icon.getAttribute('class')).toMatch(/\bw-4\b.*\bmt-0\.5\b/);
+    // Level with the first line: 2 px down, or with the label of a button beside it.
+    const besideButton = !!row.querySelector('button');
+    expect(icon).toHaveClass('w-4', besideButton ? 'mt-2.5' : 'mt-0.5');
+    expect(row.children[1].firstElementChild!.classList.contains('py-2')).toBe(besideButton);
     expect(container.querySelector('.rounded-full.shadow-sm')).toBeNull();
     expect(container.querySelector('.shadow-sm')).toBeNull();
   });
@@ -67,13 +70,14 @@ describe("a plugin's info bar", () => {
     }
   });
 
-  it('puts the label above the line, and the children under both, in one column', () => {
+  it('puts the label muted at the start of the line, and the children under it, in one column', () => {
     const { getByText, getByTestId } = render(
       <InfoBar icon="sparkles" eyebrow="Assistant" title="Summary"><div data-testid="result">Three points</div></InfoBar>,
     );
     const label = getByText('Assistant');
     const title = getByText('Summary');
-    expect(label.nextElementSibling).toBe(title);
+    expect(title.firstElementChild).toBe(label);
+    expect(label.className).toContain('text-muted-foreground');
     const column = getByTestId('result').parentElement!;
     expect(column.contains(title)).toBe(true);
     expect(column.lastElementChild).toBe(getByTestId('result'));

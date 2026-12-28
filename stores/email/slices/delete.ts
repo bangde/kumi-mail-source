@@ -7,14 +7,15 @@ import type { Email, Mailbox } from "@/lib/jmap/types";
 import type { IJMAPClient } from "@/lib/jmap/client-interface";
 import { useSettingsStore } from "@/stores/settings-store";
 import { emailHooks } from "@/lib/plugin-hooks";
+import { noteDraftsDeleted } from "@/lib/compose/deleted-drafts";
 import { emailInMailbox } from "@/lib/move-targets";
 import { emailKeyFor } from "@/lib/thread-utils";
 import { ruleKeys } from "@/stores/email/row-where";
 import { jmapIdOf } from "@/lib/unified-mailbox";
 import { applyBatchMailboxCounterUpdate, applyMailboxCounterUpdate, countOut, knownMessages, movedCounts, patchViewedFolders } from "@/stores/email/counters";
-import { REFUSED_WITHOUT_REASON, TRASH_MISSING, TrashMailboxNotFoundError, currentLeaveView, deleteDestroys, deleteDestroysIn, findTrashMailbox, folderToLeave, folderToLeaveOnDelete, permanentlyDeleteSelection } from "@/stores/email/deletes";
+import { REFUSED_WITHOUT_REASON, TRASH_MISSING, TrashMailboxNotFoundError, capturePermanentDeletePlan, currentLeaveView, deleteDestroys, deleteDestroysIn, findTrashMailbox, folderToLeave, folderToLeaveOnDelete, permanentlyDeleteSelection } from "@/stores/email/deletes";
 import type { SourceActionContext} from "@/stores/email/routing";
-import { inAccountFolder, isAggregateListView, resolveActionMailboxes, resolveEmailActionContext, resolveSourceActionContext, sourceActionFolders } from "@/stores/email/routing";
+import { inAccountFolder, isAggregateListView, mailboxesInView, resolveEmailActionContext, resolveSourceActionContext, sourceActionFolders } from "@/stores/email/routing";
 import { singleEmailMatcher, withoutRows } from "@/stores/email/row-patches";
 import type { SourceBatch} from "@/stores/email/source-batches";
 import { NOT_IN_LIST, groupBySource, resolveSelectedEmails, resolveSelectionRows, sourceBatchClient, sourceBatchMailboxes } from "@/stores/email/source-batches";
@@ -24,7 +25,7 @@ import type { EmailStore, StoreGet, StoreSet } from "@/stores/email/types";
 interface DeleteTarget {
   isTarget: (email: Email) => boolean;
   row: Email | undefined;
-  email: Pick<Email, 'id' | 'keywords' | 'mailboxIds'>;
+  email: Pick<Email, 'id' | 'threadId' | 'keywords' | 'mailboxIds' | 'sourceAccountId' | 'sourceClientAccountId'>;
   client: IJMAPClient;
   mailboxes: Mailbox[];
   accountId: string | undefined;
@@ -35,11 +36,18 @@ interface DeleteTarget {
 }
 
 /** A message read outside the list: its own login and account, whatever is listed. */
-async function sourceDeleteTarget(source: EmailActionSource, emailId: string): Promise<DeleteTarget> {
-  const context = resolveSourceActionContext(source, emailId);
+async function sourceDeleteTarget(get: StoreGet, source: EmailActionSource, emailId: string): Promise<DeleteTarget> {
+  const context = resolveSourceActionContext(get, source, emailId);
   const mailboxes = await sourceActionFolders(context);
   const message = source.email ?? context.row;
-  const email = { id: emailId, keywords: message?.keywords ?? {}, mailboxIds: message?.mailboxIds ?? {} };
+  const email = {
+    id: emailId,
+    threadId: message?.threadId ?? `#${emailId}`,
+    keywords: message?.keywords ?? {},
+    mailboxIds: message?.mailboxIds ?? {},
+    sourceClientAccountId: source.clientAccountId,
+    sourceAccountId: source.accountId ?? message?.sourceAccountId,
+  };
   return {
     isTarget: context.isTarget, row: context.row, email, client: context.client, mailboxes, accountId: context.accountId,
     currentMailbox: mailboxes.find(mb => inAccountFolder(email, mb)), matcherFor: context.matcherFor,
@@ -59,11 +67,11 @@ function listDeleteTarget(client: IJMAPClient, emailId: string, emailKey: string
   if (!row) return undefined;
   // In unified view route to the email's own account (client + that
   // account's mailbox list); otherwise the active/viewing context. (#281)
-  const { client: effectiveClient, mailboxes, accountId } = resolveEmailActionContext(row, client);
+  const { client: effectiveClient, mailboxes, accountId } = resolveEmailActionContext(get, row, client);
   // The email's current mailbox drives the junk auto-permanent-delete rule.
   // In unified view it comes from the email's own folders (matching the
   // unified role), not the active account's selected mailbox.
-  const currentMailbox = isAggregateListView()
+  const currentMailbox = isAggregateListView(get)
     ? (mailboxes.find(mb => emailInMailbox(row, mb) && mb.role === get().unifiedRole)
         ?? mailboxes.find(mb => emailInMailbox(row, mb)))
     : mailboxes.find(mb => mb.id === get().selectedMailbox);
@@ -106,17 +114,17 @@ interface TrashMove {
  * delete permanently.
  */
 async function moveSelectionToTrash(
-  client: IJMAPClient,
+  get: StoreGet, client: IJMAPClient,
   batches: SourceBatch[],
   mailboxes: Mailbox[],
   viewAccountId: string | undefined,
   alsoMarkRead: boolean,
 ): Promise<TrashMove> {
   const result: TrashMove = { deletedIds: new Set(), movedKeys: new Map(), failedAccounts: 0, refusal: null };
-  const mailboxesFor = (batch: SourceBatch) => (!batch.accountId ? mailboxes : sourceBatchMailboxes(batch));
+  const mailboxesFor = (batch: SourceBatch) => (!batch.accountId ? mailboxes : sourceBatchMailboxes(get, batch));
   const jmapIdFor = (batch: SourceBatch) => batch.accountId ?? viewAccountId;
   await Promise.allSettled(batches.map(async (batch) => {
-    const acctClient = sourceBatchClient(batch, client);
+    const acctClient = sourceBatchClient(get, batch, client);
     if (!acctClient) {
       result.failedAccounts++;
       return;
@@ -151,12 +159,12 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
    * and stay in that other folder. Sent per account and folder. `named`: the
    * caller named them, so other ticks stay.
    */
-  async function takeOutOfFolder(client: IJMAPClient, leaving: Array<{ row: Email; folder: Mailbox }>, named: boolean): Promise<boolean> {
+  async function takeOutOfFolder(client: IJMAPClient, leaving: Array<{ row: Email; folder: Mailbox }>, named: boolean, skipBeforeHook = false): Promise<boolean> {
     // The answer is about this login: after an account switch it touches nothing.
     const setHere = setForThisLogin(set);
     const rows = leaving.map(l => l.row);
     const ids = [...new Set(rows.map(e => e.id))];
-    if (emailHooks.onBeforeEmailDelete.size > 0
+    if (!skipBeforeHook && emailHooks.onBeforeEmailDelete.size > 0
       && !(await emailHooks.onBeforeEmailDelete.intercept({ emailIds: ids, permanent: false }))) return false;
     // The login on screen now, whose folder list holds the unstamped rows' counters.
     const browsed = get().viewingAccountId;
@@ -164,49 +172,69 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
     // resolveEmailActionContext), account and folder. Logins on different
     // servers repeat account, message and folder ids, so a group is told
     // apart by its client, and sent through it.
-    const groups: Array<{ client: IJMAPClient; accountId: string | undefined; folder: Mailbox; ids: string[] }> = [];
-    for (const { row, folder } of leaving) {
-      const context = resolveEmailActionContext(row, client);
+    const groups: Array<{ client: IJMAPClient; accountId: string | undefined; folder: Mailbox; items: Array<{ row: Email; folder: Mailbox }> }> = [];
+    for (const item of leaving) {
+      const { row, folder } = item;
+      const context = resolveEmailActionContext(get, row, client);
       const owner = folder.isShared ? folder.accountId : context.accountId;
       let group = groups.find(g => g.client === context.client && g.accountId === owner && g.folder.id === folder.id);
       if (!group) {
-        group = { client: context.client, accountId: owner, folder, ids: [] };
+        group = { client: context.client, accountId: owner, folder, items: [] };
         groups.push(group);
       }
-      group.ids.push(row.id);
+      group.items.push(item);
     }
-    try {
-      for (const group of groups) {
-        await group.client.removeEmailsFromMailbox(group.ids, jmapIdOf(group.folder), group.accountId);
+    const succeeded: Array<{ row: Email; folder: Mailbox }> = [];
+    let firstError: unknown = null;
+    for (const group of groups) {
+      const groupIds = group.items.map(i => i.row.id);
+      try {
+        await group.client.removeEmailsFromMailbox(groupIds, jmapIdOf(group.folder), group.accountId);
+        succeeded.push(...group.items);
+      } catch (error) {
+        firstError ??= error;
+        const failedIds = jmapErrorFailedIds(error);
+        if (failedIds) {
+          const refused = new Set(failedIds);
+          succeeded.push(...group.items.filter(i => !refused.has(i.row.id)));
+        }
       }
-    } catch (error) {
-      setHere({ error: error instanceof Error ? error.message : 'Failed to delete emails', isLoading: false });
+    }
+    if (succeeded.length > 0) {
+      const succeededRows = succeeded.map(l => l.row);
+      const gone = new Set(succeededRows.map(emailKeyFor));
+      const leftFrom = new Map(succeeded.map(l => [emailKeyFor(l.row), l.folder.id]));
+      setHere((state) => {
+        // Each leaves its folder's counters as it leaves the folder; its other
+        // folder keeps it. A stamped row's in its own login's list, an
+        // unstamped one's in the list of the login browsed (patchViewedFolders).
+        const staying = knownMessages(state).filter(e => !gone.has(emailKeyFor(e)));
+        const countFor = (group: Email[]) => (mb: Mailbox) => {
+          const out = group.filter(e => leftFrom.get(emailKeyFor(e)) === mb.id);
+          return out.length > 0 ? countOut(mb, out, staying) : mb;
+        };
+        const stamped = succeededRows.filter(e => e.sourceClientAccountId);
+        const unstamped = succeededRows.filter(e => !e.sourceClientAccountId);
+        let lists: Pick<EmailStore, 'mailboxes' | 'accountMailboxes'> = { mailboxes: state.mailboxes, accountMailboxes: state.accountMailboxes };
+        if (stamped.length > 0) lists = { ...lists, ...applyBatchMailboxCounterUpdate(lists, stamped, (mb, group) => countFor(group)(mb)) };
+        if (unstamped.length > 0) lists = { ...lists, ...patchViewedFolders(lists, browsed, countFor(unstamped)) };
+        return {
+          ...lists,
+          emails: state.emails.filter(e => !gone.has(emailKeyFor(e))),
+          selectedEmailKeys: named || firstError !== null
+            ? new Set([...state.selectedEmailKeys].filter(key => !gone.has(key)))
+            : new Set(),
+          ...(state.selectedEmail && gone.has(emailKeyFor(state.selectedEmail)) ? { selectedEmail: null } : {}),
+        };
+      });
+      void emailHooks.onAfterEmailDelete.emit({ emailIds: [...new Set(succeededRows.map(e => e.id))], permanent: false });
+      noteDraftsDeleted({ ids: [...new Set(succeededRows.map(e => e.id))] });
+    }
+    if (firstError !== null) {
+      const description = (firstError as JmapError).jmapDescription;
+      setHere({ error: description || (firstError instanceof Error ? firstError.message : 'Failed to delete emails'), isLoading: false });
       return false;
     }
-    const gone = new Set(rows.map(emailKeyFor));
-    const leftFrom = new Map(leaving.map(l => [emailKeyFor(l.row), l.folder.id]));
-    setHere((state) => {
-      // Each leaves its folder's counters as it leaves the folder; its other
-      // folder keeps it. A stamped row's in its own login's list, an
-      // unstamped one's in the list of the login browsed (patchViewedFolders).
-      const staying = knownMessages(state).filter(e => !gone.has(emailKeyFor(e)));
-      const countFor = (group: Email[]) => (mb: Mailbox) => {
-        const out = group.filter(e => leftFrom.get(emailKeyFor(e)) === mb.id);
-        return out.length > 0 ? countOut(mb, out, staying) : mb;
-      };
-      const stamped = rows.filter(e => e.sourceClientAccountId);
-      const unstamped = rows.filter(e => !e.sourceClientAccountId);
-      let lists: Pick<EmailStore, 'mailboxes' | 'accountMailboxes'> = { mailboxes: state.mailboxes, accountMailboxes: state.accountMailboxes };
-      if (stamped.length > 0) lists = { ...lists, ...applyBatchMailboxCounterUpdate(lists, stamped, (mb, group) => countFor(group)(mb)) };
-      if (unstamped.length > 0) lists = { ...lists, ...patchViewedFolders(lists, browsed, countFor(unstamped)) };
-      return {
-      ...lists,
-      emails: state.emails.filter(e => !gone.has(emailKeyFor(e))),
-      selectedEmailKeys: named ? new Set([...state.selectedEmailKeys].filter(key => !gone.has(key))) : new Set(),
-      ...(state.selectedEmail && gone.has(emailKeyFor(state.selectedEmail)) ? { selectedEmail: null } : {}),
-      };
-    });
-    void emailHooks.onAfterEmailDelete.emit({ emailIds: ids, permanent: false });
     return true;
   }
 
@@ -215,14 +243,14 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
    * named but found nowhere (`unknown`) is reported in a list that mixes
    * accounts. `named`: the caller named them, so other ticks stay.
    */
-  async function moveRowsToTrash(client: IJMAPClient, keys: Set<string>, unknown: string[], named: boolean): Promise<boolean> {
+  async function moveRowsToTrash(client: IJMAPClient, keys: Set<string>, unknown: string[], named: boolean, skipBeforeHook = false): Promise<boolean> {
       // The answer is about this login: after an account switch it touches nothing.
       const setHere = setForThisLogin(set);
       const { selectedMailbox } = get();
-      const mailboxes = resolveActionMailboxes();
+      const mailboxes = mailboxesInView(get());
       const selectedEmailKeys = keys;
 
-      if (emailHooks.onBeforeEmailDelete.size > 0) {
+      if (!skipBeforeHook && emailHooks.onBeforeEmailDelete.size > 0) {
         const toDelete = resolveSelectedEmails({ ...get(), selectedEmailKeys: keys });
         if (toDelete.length > 0) {
           if (!(await emailHooks.onBeforeEmailDelete.intercept({ emailIds: [...new Set(toDelete.map(e => e.id))], permanent: false }))) return false;
@@ -248,7 +276,7 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
         // mixes accounts a selected row found nowhere is left alone and
         // reported (resolveSelectionRows).
         const selectedEmails = resolveSelectedEmails({ ...get(), selectedEmailKeys: keys });
-        const notFound = isAggregateListView() ? unknown.filter(key => keys.has(key)) : [];
+        const notFound = isAggregateListView(get) ? unknown.filter(key => keys.has(key)) : [];
         if (selectedEmails.length === 0) {
           if (notFound.length > 0) {
             setHere({ error: NOT_IN_LIST, isLoading: false });
@@ -261,13 +289,13 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
         const currentMailbox = mailboxes.find(m => m.id === selectedMailbox);
         const alsoMarkRead = useSettingsStore.getState().deleteAction === 'trash-and-read';
         // So Restore can put them back where they were (lib/trash-origin.ts).
-        rememberTrashOrigins(selectedEmails, mailboxes);
+        rememberTrashOrigins(get, selectedEmails, mailboxes);
         // By login and owning JMAP account (groupBySource). Undecorated emails
         // viewed in a shared/group folder directly (non-unified) are reached
         // through the active client but must carry the owner accountId, or the
         // move silently no-ops on the user's own account (resolveViewAccountId).
         const viewAccountId = currentMailbox?.isShared ? currentMailbox.accountId : undefined;
-        const { deletedIds, movedKeys, failedAccounts, refusal } = await moveSelectionToTrash(client, groupBySource(selectedEmails), mailboxes, viewAccountId, alsoMarkRead);
+        const { deletedIds, movedKeys, failedAccounts, refusal } = await moveSelectionToTrash(get, client, groupBySource(selectedEmails), mailboxes, viewAccountId, alsoMarkRead);
         const intoTrash = (mailbox: Mailbox, group: Email[]) =>
           movedCounts(group, e => movedKeys.get(emailKeyFor(e)), e => !alsoMarkRead && !e.keywords?.[KEYWORD_SEEN], undefined, knownMessages(get()))(mailbox);
 
@@ -293,6 +321,7 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
             error: refusal ?? TRASH_MISSING,
           });
           void emailHooks.onAfterEmailDelete.emit({ emailIds: [...deletedIds], permanent: false });
+          noteDraftsDeleted({ ids: [...deletedIds] });
           return false;
         }
 
@@ -313,7 +342,10 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
           isLoading: false,
           ...(notFound.length > 0 ? { error: NOT_IN_LIST } : {}),
         });
-        if (deletedIds.size > 0) void emailHooks.onAfterEmailDelete.emit({ emailIds: [...deletedIds], permanent: false });
+        if (deletedIds.size > 0) {
+          void emailHooks.onAfterEmailDelete.emit({ emailIds: [...deletedIds], permanent: false });
+          noteDraftsDeleted({ ids: [...deletedIds] });
+        }
       } catch (error) {
         setHere({
           error: error instanceof Error ? error.message : "Failed to delete emails",
@@ -329,7 +361,7 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
       // The answer is about this login: after an account switch it touches nothing.
       const setHere = setForThisLogin(set);
       try {
-        const target = source ? await sourceDeleteTarget(source, emailId) : listDeleteTarget(client, emailId, emailKey, get);
+        const target = source ? await sourceDeleteTarget(get, source, emailId) : listDeleteTarget(client, emailId, emailKey, get);
         if (!target) return false;
         const { email, mailboxes, accountId, client: effectiveClient } = target;
         const isUnread = !email.keywords?.[KEYWORD_SEEN];
@@ -345,9 +377,10 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
         const listed = !!target.row && !source;
         const asked = !!forceDelete || (target.currentMailbox?.role === 'junk' && permanentlyDeleteJunk)
           || !(deleteAction === 'trash' || deleteAction === 'trash-and-read');
-        const permanent = listed
-          ? !!forceDelete && deleteDestroys(target.row!, client)
-          : asked && deleteDestroysIn(email, mailboxes);
+        // Asked to delete for good (Shift+Delete), it is destroyed wherever it is.
+        const permanent = forceDelete === 'anywhere' || (listed
+          ? !!forceDelete && deleteDestroys(get, target.row!, client)
+          : asked && deleteDestroysIn(email, mailboxes));
         if (emailHooks.onBeforeEmailDelete.size > 0
           && !(await emailHooks.onBeforeEmailDelete.intercept({ emailIds: [emailId], permanent }))) {
           return false;
@@ -357,21 +390,31 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
         // the folder on screen only (folderToLeave). Read outside the list,
         // among its account's folders.
         const leave = permanent ? undefined : listed
-          ? folderToLeaveOnDelete(target.row!, client)
-          : folderToLeave(email, mailboxes, currentLeaveView(), () => false);
+          ? folderToLeaveOnDelete(get, target.row!, client)
+          : folderToLeave(email, mailboxes, currentLeaveView(get), () => false);
         if (leave) {
           await effectiveClient.removeEmailsFromMailbox([emailId], jmapIdOf(leave), accountId);
-          setHere((state) => ({
-            ...withoutRows(state, target.isTarget),
-            // Out of that folder's counters only; its other folder keeps it.
-            // An unstamped row's counters are in the browsed login's list.
-            ...(target.row ? (() => {
-              const row = target.row!;
-              const adjust = (mb: Mailbox) => (mb.id === leave.id ? countOut(mb, [row], knownMessages(state).filter(e => !target.isTarget(e))) : mb);
-              return row.sourceClientAccountId ? applyMailboxCounterUpdate(state, row, adjust) : patchViewedFolders(state, state.viewingAccountId, adjust);
-            })() : {}),
-          }));
+          setHere((state) => {
+            const matches = target.matcherFor ? target.matcherFor(state) : target.isTarget;
+            // With a source (Pro tab, conversation message menu), `target.email` carries
+            // the message's fresh mailboxIds and login even when the list does not hold it (#2174).
+            const counted = source ? target.email : target.row;
+            const counterPatch = counted
+              ? (() => {
+                  const adjust = (mb: Mailbox) => (
+                    mb.id === leave.id || (!!leave.originalId && mb.originalId === leave.originalId && mb.accountId === leave.accountId)
+                      ? countOut(mb, [counted], knownMessages(state).filter(e => !matches(e)))
+                      : mb
+                  );
+                  return counted.sourceClientAccountId
+                    ? applyMailboxCounterUpdate(state, counted, adjust)
+                    : patchViewedFolders(state, state.viewingAccountId, adjust);
+                })()
+              : {};
+            return { ...withoutRows(state, matches), ...counterPatch };
+          });
           void emailHooks.onAfterEmailDelete.emit({ emailIds: [emailId], permanent: false });
+          noteDraftsDeleted({ ids: [emailId] });
           return true;
         }
 
@@ -383,11 +426,12 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
           if (!trashMailbox) throw new TrashMailboxNotFoundError();
           const alsoMarkRead = deleteAction === 'trash-and-read' && isUnread;
           // So Restore can put it back where it was (lib/trash-origin.ts).
-          rememberTrashOrigins([email], mailboxes);
+          rememberTrashOrigins(get, [email], mailboxes);
           await effectiveClient.moveToTrash(emailId, jmapIdOf(trashMailbox), accountId, alsoMarkRead);
           // After marking read in the same request, the email arrives in trash as read.
           setHere((state) => deletedRowPatch(state, target, trashMailbox.id, isUnread && !alsoMarkRead, isUnread));
           void emailHooks.onAfterEmailDelete.emit({ emailIds: [emailId], permanent: false });
+          noteDraftsDeleted({ ids: [emailId] });
           return true;
         }
 
@@ -395,6 +439,7 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
         await effectiveClient.deleteEmail(emailId, accountId);
         setHere((state) => deletedRowPatch(state, target, null, false, isUnread));
         void emailHooks.onAfterEmailDelete.emit({ emailIds: [emailId], permanent: true });
+        noteDraftsDeleted({ ids: [emailId] });
       } catch (error) {
         setHere({
           error: error instanceof Error ? error.message : "Failed to delete email"
@@ -414,28 +459,37 @@ export function createDeleteSlice(set: StoreSet, get: StoreGet): Pick<EmailStore
     // else moves: the user is told what happened to the destroy, and nothing
     // went to the Trash unasked. A message in the Trash or Junk on screen
     // and in another folder too is taken out of that folder (folderToLeaveOnDelete).
-    batchDelete: async (client, named, mayDestroy): Promise<boolean> => {
+    batchDelete: async (client, named, mayDestroy, anywhere = false): Promise<boolean> => {
       const { selectedEmailKeys } = get();
       // The ticks as the conversation rule lets Delete take them.
-      const keys = named ?? ruleKeys(client, 'delete');
+      const keys = named ?? ruleKeys(get, client, 'delete');
       const selection = keys ?? selectedEmailKeys;
       if (selection.size === 0) return true;
-      const { rows, unknown } = resolveSelectionRows(selection);
+      const { rows, unknown } = resolveSelectionRows(get, selection);
       // A message the question said goes to the Trash isn't destroyed, even
       // when it reached the Trash meanwhile (moved there on another device).
-      const destroyKeys = new Set(rows.filter(e => deleteDestroys(e, client) && (!mayDestroy || mayDestroy.has(emailKeyFor(e)))).map(emailKeyFor));
-      const view = currentLeaveView();
+      const destroyKeys = new Set(rows.filter(e => (anywhere || deleteDestroys(get, e, client)) && (!mayDestroy || mayDestroy.has(emailKeyFor(e)))).map(emailKeyFor));
+      const view = currentLeaveView(get);
       const leaving = rows.flatMap((row) => {
         if (destroyKeys.has(emailKeyFor(row))) return [];
-        const folder = folderToLeaveOnDelete(row, client, view);
+        const folder = folderToLeaveOnDelete(get, row, client, view);
         return folder ? [{ row, folder }] : [];
       });
       const leaveKeys = new Set(leaving.map(l => emailKeyFor(l.row)));
-      if (destroyKeys.size > 0 && !(await permanentlyDeleteSelection(client, destroyKeys))) return false;
-      if (leaving.length > 0 && !(await takeOutOfFolder(client, leaving, !!keys))) return false;
+      // Capture permanent-delete routing snapshot before plugin approval can
+      // yield to navigation, then ask plugins once for the entire batch (#2177).
+      const destroyPlan = destroyKeys.size > 0 ? capturePermanentDeletePlan(get, client, destroyKeys) : undefined;
+      if (rows.length > 0 && emailHooks.onBeforeEmailDelete.size > 0) {
+        const allIds = [...new Set(rows.map(e => e.id))];
+        if (!(await emailHooks.onBeforeEmailDelete.intercept({ emailIds: allIds, permanent: destroyKeys.size > 0 }))) {
+          return false;
+        }
+      }
+      if (destroyPlan && !(await permanentlyDeleteSelection(get, set, client, destroyKeys, destroyPlan))) return false;
+      if (leaving.length > 0 && !(await takeOutOfFolder(client, leaving, !!keys, true))) return false;
       const trashKeys = new Set([...selection].filter(key => !destroyKeys.has(key) && !leaveKeys.has(key)));
       if (trashKeys.size === 0) return true;
-      return moveRowsToTrash(client, trashKeys, unknown, !!keys);
+      return moveRowsToTrash(client, trashKeys, unknown, !!keys, true);
     },
   };
 }

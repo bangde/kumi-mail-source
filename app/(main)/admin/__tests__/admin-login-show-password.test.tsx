@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/hooks/use-config', () => ({ useConfig: () => ({ appName: 'Webmail' }) }));
 vi.mock('@/hooks/use-document-title', () => ({ useDocumentTitle: () => {} }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
-vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
+vi.mock('next-intl', async () => (await import('@/lib/__tests__/helpers/next-intl')).english());
 vi.mock('@/lib/auth/active-account-slot', () => ({ getAccountSlotsActiveFirst: () => [] }));
 vi.mock('@/lib/browser-navigation', () => ({
   apiFetch: vi.fn(),

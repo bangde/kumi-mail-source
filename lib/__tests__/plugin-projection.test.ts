@@ -21,6 +21,15 @@ describe('plugin projections', () => {
     ]);
   });
 
+  it('leaves the unknown parts of a contact date out', () => {
+    const view = contactToView({
+      id: 'c1', addressBookIds: { ab: true },
+      anniversaries: Object.fromEntries([{ year: 2010 }, { year: 2010, month: 6 }, { month: 6 }, {}]
+        .map((date, i) => [`d${i}`, { kind: 'wedding', date: { '@type': 'PartialDate', ...date } }])),
+    } as unknown as ContactCard);
+    expect(view.anniversaries.map((a) => a.date)).toEqual(['2010', '2010-06', '--06', '']);
+  });
+
   it('leaves the body out of an email summary', () => {
     const summary = emailSummary({
       id: 'm1', threadId: 't', mailboxIds: { inbox: true, old: false }, keywords: { $seen: true },
@@ -39,9 +48,22 @@ describe('plugin projections', () => {
     expect(emailSummary({ ...row, sourceAccountId: undefined })).not.toHaveProperty('accountId');
   });
 
+  it("gives an event's meeting link as the app shows it, for event buttons that depend on it", () => {
+    const base = { id: 'e', uid: 'u', calendarIds: { c: true } };
+    expect(eventToView({ ...base, virtualLocations: { v: { uri: 'https://meet.example.com/standup' } } } as unknown as CalendarEvent).virtualLocation).toBe('https://meet.example.com/standup');
+    expect(eventToView({ ...base, locations: { l: { name: 'Online: https://meet.jit.si/standup' } } } as unknown as CalendarEvent).virtualLocation).toBe('https://meet.jit.si/standup');
+    expect(eventToView(base as unknown as CalendarEvent).virtualLocation).toBe('');
+  });
+
   it('marks recurring events and completed tasks', () => {
     expect(eventToView({ id: 'e', uid: 'u', calendarIds: { c: true }, recurrenceRules: [{ frequency: 'yearly' }] } as unknown as CalendarEvent).isRecurring).toBe(true);
     expect(taskToView({ id: 't', uid: 'u', calendarIds: {}, progress: 'completed' } as unknown as CalendarTask).isComplete).toBe(true);
+  });
+
+  it("gives an event's privacy, public when the event has none", () => {
+    const event = { id: 'e', uid: 'u', calendarIds: { c: true } } as unknown as CalendarEvent;
+    expect(eventToView({ ...event, privacy: 'secret' }).privacy).toBe('secret');
+    expect(eventToView(event).privacy).toBe('public');
   });
 
   it("leaves a task's links to stored files out, since a link view always has an href", () => {
@@ -64,12 +86,14 @@ describe('emailToReadView attachments', () => {
         { partId: '2', blobId: 'b-pdf', name: 'invoice.pdf', type: 'application/pdf', size: 1234, disposition: 'attachment' },
         { partId: '3', blobId: 'b-img', name: 'logo.png', type: 'image/png', size: 99, cid: 'logo@x' },
         { partId: '4', name: 'broken' },
+        { partId: '5', blobId: 'b-photo', name: 'photo.jpg', type: 'image/jpeg', size: 50, disposition: 'attachment', cid: 'f_m1abc' },
       ],
     } as never);
 
     expect(view.attachments).toEqual([
       { blobId: 'b-pdf', name: 'invoice.pdf', type: 'application/pdf', size: 1234, inline: false },
       { blobId: 'b-img', name: 'logo.png', type: 'image/png', size: 99, inline: true, cid: 'logo@x' },
+      { blobId: 'b-photo', name: 'photo.jpg', type: 'image/jpeg', size: 50, inline: false, cid: 'f_m1abc' },
     ]);
   });
 });

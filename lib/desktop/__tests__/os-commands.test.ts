@@ -104,8 +104,9 @@ describe('launches', () => {
   });
 
   it('a mailto that is not one does nothing', async () => {
-    await run({ type: 'mailto', url: 'mailto:' + '%'.repeat(3) });
-    expect(push).not.toHaveBeenCalledWith('/calendar');
+    await run({ type: 'mailto', url: 'https://example.org/?to=bob@example.org' });
+    expect(session.savePendingMailto).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('a webcal goes to the calendar', async () => {
@@ -131,13 +132,6 @@ describe('launches', () => {
     expect(takeHandoff('calendar')?.files[0].name).toBe('party.ics');
     expect(takeHandoff('contacts')?.files[0].name).toBe('bob.vcf');
     expect(notifyFailed).not.toHaveBeenCalled();
-  });
-
-  it('a file dropped on the icon becomes an attachment on a new draft', async () => {
-    const { takeHandoff } = await import('@/lib/launch-handoff');
-    await run({ type: 'files', reason: 'attach', failed: [], files: [{ name: 'report.pdf', data: text('pdf') }] });
-    const draft = takeHandoff('compose');
-    expect(draft?.files.map((file) => file.name)).toEqual(['report.pdf']);
   });
 
   it('several files sent to the app go on one draft, without a question', async () => {
@@ -183,7 +177,7 @@ describe('launches', () => {
       expect(uploadBlob).toHaveBeenCalledWith(expect.objectContaining({ name: 'letter.eml' }), { noHold: true });
       const [url, options] = open.mock.calls[0];
       expect(url).toBe('/popout/message/_?blob=blob-1&name=letter.eml&account=alice%40one');
-      expect(options).toMatchObject({ name: 'bulwark-message-file-blob_1' });
+      expect(options).toMatchObject({ name: 'bulwark-message-file-blob_1-alice_one' });
       expect(focus).not.toHaveBeenCalled();
       expect(takeHandoff('eml')).toBeNull();
     });

@@ -5,6 +5,7 @@ import type { EmailReadView } from '@/lib/plugin-types';
 import type { CardState } from '@/lib/kumi/assistant/config';
 import type { DraftTone, MeetingProposal } from '@/lib/kumi/assistant/provider';
 import type { TwentyLookup, TwentyPerson } from '@/lib/kumi/assistant/twenty';
+import { Janet } from './janet';
 import { guessContact, otherRecipients, readThread } from './thread';
 
 const { useEffect, useState } = React;
@@ -33,6 +34,16 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 type Job = 'summarise' | 'draft' | 'meeting';
 
+/** The head of her card: face, name, and that she is an AI. */
+const JanetTitle = () => (
+  <span className="flex items-center gap-3">
+    <Janet zone={api.i18n.timeZone} size={40} />
+    <span className="min-w-0">
+      <span className="block">{t('ai_title')}</span>
+      <span className="block text-xs font-normal text-muted-foreground" style={{ whiteSpace: 'normal' }}>{t('ai_role')}</span>
+    </span>
+  </span>
+);
 
 function AiCard({ email }: { email: EmailReadView }) {
   const [busy, setBusy] = useState<Job | null>(null);
@@ -88,7 +99,7 @@ function AiCard({ email }: { email: EmailReadView }) {
   });
 
   return (
-    <Card title={t('ai_title')}>
+    <Card title={<JanetTitle />}>
       <Stack gap={3}>
         <Row gap={2}>
           <Button size="sm" variant="secondary" icon="sparkles" busy={busy === 'summarise'} disabled={busy !== null} onClick={summarise}>{t('summarise')}</Button>
@@ -305,10 +316,10 @@ export function Panel({ email }: { email?: EmailReadView | null }) {
     <div className="p-3">
       <Stack gap={3}>
         {state.ai === 'ready' && <AiCard key={`ai-${email.id}`} email={email} />}
-        {state.ai === 'not_set_up' && <Card title={t('ai_title')}><Text tone="muted">{t('ai_not_set_up')}</Text></Card>}
+        {state.ai === 'not_set_up' && <Card title={<JanetTitle />}><Text tone="muted">{t('ai_not_set_up')}</Text></Card>}
         {state.twenty === 'ready' && from?.email && <TwentyCard key={`twenty-${email.id}`} from={from} />}
         {state.twenty === 'not_set_up' && <Card title={t('twenty_title')}><Text tone="muted">{t('twenty_not_set_up')}</Text></Card>}
-        {state.ai === 'off' && state.twenty === 'off' && <Text tone="muted">{t('all_off')}</Text>}
+        {state.ai === 'off' && <Card title={<JanetTitle />}><Text tone="muted">{t('ai_off')}</Text></Card>}
       </Stack>
     </div>
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, Loader2 } from '@/components/icons';
 import { Badge } from '@/components/admin/badge';
 import { inputClass, noteClass } from '@/components/admin/config-items';
@@ -10,12 +10,13 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { PROVIDERS, type ProviderId } from '@/lib/kumi/assistant/catalog';
 import type { ProviderSettings } from '@/lib/kumi/assistant/settings';
-import { ListInput } from './list-input';
+import { ProviderCountries } from './country-picker';
+import { ModelField } from './model-field';
 import { WHY, money, type AiView, type TryAnswer } from './types';
 
 interface ProviderCardProps {
   id: ProviderId;
-  /** 1 for the main provider; null while it isn't used for email. */
+  /** 1 for the main provider; null while it isn't used for email or isn't set up. */
   place: number | null;
   value: ProviderSettings;
   view: AiView;
@@ -41,7 +42,6 @@ export function ProviderCard({ id, place, value, view, first, last, dirty, onCha
   const info = PROVIDERS[id];
   const { state, ready, hint, savedAt } = view.keys[id];
   const usage = view.usage[id];
-  const listId = useId();
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState<'key' | 'test' | 'models' | null>(null);
@@ -75,10 +75,10 @@ export function ProviderCard({ id, place, value, view, first, last, dirty, onCha
   const loadModels = () => run('models', async () => {
     const answer = await ask({ action: 'models', provider: id });
     if (!answer.ok) setNote({ ok: false, text: explain(answer) });
-    else if (!answer.models) setNote({ ok: true, text: 'This provider has no list. Type the model\'s name.' });
+    else if (!answer.models) setNote({ ok: true, text: 'This provider has no list. Choose "Type another name" in the Model menu.' });
     else {
       setModels(answer.models);
-      setNote({ ok: true, text: `${answer.models.length} models found. Pick one from the Model field.` });
+      setNote({ ok: true, text: `${answer.models.length} ${answer.models.length === 1 ? 'model' : 'models'} found. Open the Model menu to pick one.` });
     }
   });
 
@@ -98,6 +98,7 @@ export function ProviderCard({ id, place, value, view, first, last, dirty, onCha
             <span className="font-medium text-foreground">{info.name}</span>
             {place === 1 && <Badge tone="accent">Main</Badge>}
             {place !== null && place > 1 && <Badge tone="info">Backup {place - 1}</Badge>}
+            {value.inUse && !ready && <Badge tone="warning">On, but skipped</Badge>}
             <Badge tone={KEY_BADGE[state].tone}>{KEY_BADGE[state].text}{hint ? ` ··${hint}` : ''}</Badge>
           </span>
           <span className="mt-0.5 block text-xs text-muted-foreground">
@@ -139,27 +140,24 @@ export function ProviderCard({ id, place, value, view, first, last, dirty, onCha
             <a href={info.keyUrl} target="_blank" rel="noreferrer" className={cn('inline-flex items-center gap-1 text-xs', docsLinkClass)}>Make a key at {info.company} <ExternalLink className="h-3 w-3" /></a>
           )}
 
-          <SettingItem label="Model" description={local ? 'The name your server gives it.' : 'Pick a suggestion, or load every model your key can use.'}>
-            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              <input list={listId} value={value.model} onChange={(e) => onChange({ model: e.target.value })} aria-label={`${info.name} model`} autoComplete="off" spellCheck={false} className={cn(inputClass, 'w-full min-w-0 sm:w-64')} />
-              <datalist id={listId}>
-                {info.models.map((m) => <option key={m.id} value={m.id}>{`$${m.input} in, $${m.output} out per million tokens`}</option>)}
-                {models.filter((m) => !info.models.some((known) => known.id === m)).map((m) => <option key={m} value={m} />)}
-              </datalist>
-              <Button type="button" size="sm" variant="outline" disabled={!ready || dirty || busy !== null} onClick={() => void loadModels()}>
-                {busy === 'models' && <Loader2 className="me-2 h-4 w-4 animate-spin" />}Load list
-              </Button>
-            </div>
+          <SettingItem label="Model" description={local ? 'The name your server gives it.' : info.noList ? 'Pick a suggestion, or type another name.' : 'Pick a suggestion, or load every model your key can use.'}>
+            <ModelField
+              info={info}
+              value={value.model}
+              loaded={models}
+              loading={busy === 'models'}
+              blocked={!ready ? (local ? 'Save the address first, then load the list.' : 'Save a key first, then load the list.') : dirty ? 'Save your changes first, then load the list.' : busy !== null && busy !== 'models' ? '' : null}
+              onChange={(model) => onChange({ model })}
+              onLoad={() => void loadModels()}
+            />
           </SettingItem>
 
-          <SettingItem label="Daily limit" description="Requests a day for all users together, your tests included. 0 means no limit. The day starts at 00:00 UTC, which is 7:00 in Bangkok.">
-            <input type="number" min={0} max={1000000} value={value.dailyLimit} onChange={(e) => onChange({ dailyLimit: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} aria-label={`${info.name} daily limit`} className={cn(inputClass, 'w-28')} />
+          <SettingItem label="Daily limit" description="Requests a day for all users together, your tests included. 0 means no limit. The day starts at 00:00 UTC, which is 7:00 am in Bangkok and 8:00 am in Hong Kong.">
+            <input type="number" min={0} max={1000000} value={value.dailyLimit} onFocus={(e) => e.target.select()} onChange={(e) => onChange({ dailyLimit: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} aria-label={`${info.name} daily limit`} className={cn(inputClass, 'w-28')} />
           </SettingItem>
 
           {!local && (
-            <SettingItem label="Countries it may be used from" description="Two-letter codes. A country that is not listed counts as not allowed. Check the provider's rules before you add one.">
-              <ListInput value={value.countries} onChange={(countries) => onChange({ countries })} ariaLabel={`${info.name} countries`} className="w-full sm:w-80" upper />
-            </SettingItem>
+            <ProviderCountries name={info.name} by={info.company} value={value.countries} suggested={info.countries} onChange={(countries) => onChange({ countries })} />
           )}
 
           <div className="flex flex-wrap items-center gap-3">

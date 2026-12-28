@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { useTranslations } from "next-intl";
 import { HELD_HREF_ATTR, HELD_LINKS, frameLinkAddress, releaseFrameLinks, rerouteFrameLinks } from "@/lib/email-frame-links";
 import { onLinkChecksChange } from "@/lib/link-check-changes";
@@ -64,12 +65,25 @@ interface EmailBodyFrameProps {
   onHeight?: (height: number) => void;
 }
 
+/** One document and the frame it is in. */
+interface FrameDocument {
+  id: number;
+  srcDoc: string;
+  title: string;
+  style: CSSProperties;
+}
+
+/** A frame still being set up: laid out at its width, out of sight and without a place of its own. */
+const SETTING_UP: CSSProperties = { position: 'absolute', insetInlineStart: 0, top: 0, visibility: 'hidden', minHeight: 0, maxHeight: '1px' };
+
 /**
  * A sanitized message body in its sandboxed iframe, wired up once its
  * document has parsed: link gate, quoted-text toggle, text size, dark
  * recolouring, fit to width, height, selection and the keyboard shortcuts.
  * The reader and every unfolded conversation message render their body
- * through this.
+ * through this. Another document gets a frame of its own, and the one on
+ * screen stays until that is wired: a frame that loads is empty, and in dark
+ * mode hidden, for a few frames, which flashed on every step to another message.
  */
 export function EmailBodyFrame({
   frameRef,
@@ -93,6 +107,24 @@ export function EmailBodyFrame({
 }: EmailBodyFrameProps) {
   const t = useTranslations('email_viewer');
   const [wired, setWired] = useState<WiredFrame | null>(null);
+  const [docs, setDocs] = useState<{ current: FrameDocument; outgoing: FrameDocument | null }>(() => ({ current: { id: 0, srcDoc, title, style }, outgoing: null }));
+  const { current, outgoing } = docs;
+  // The frame that was wired last: only what was on screen is worth keeping there.
+  const wiredIdRef = useRef(-1);
+  if (current.srcDoc !== srcDoc) {
+    setDocs({
+      current: { id: current.id + 1, srcDoc, title, style },
+      outgoing: wiredIdRef.current === current.id ? current : outgoing,
+    });
+  }
+  const outgoingRef = useRef(outgoing);
+  outgoingRef.current = outgoing;
+  const reveal = useCallback((iframe: HTMLIFrameElement) => {
+    wiredIdRef.current = Number(iframe.dataset.frame);
+    if (!outgoingRef.current) return;
+    // At once: a commit later the header would be a frame further ahead of the body.
+    flushSync(() => setDocs((prev) => ({ ...prev, outgoing: null })));
+  }, []);
   // Read by the setup below, which runs from observers wired once per
   // document; the srcDoc changes with the reading settings' frameKey, so a
   // new setting rebuilds the document anyway.
@@ -112,6 +144,7 @@ export function EmailBodyFrame({
   // once per srcDoc even though both the readiness poll below and the iframe
   // 'load' event can trigger it.
   const initializedDocRef = useRef<Document | null>(null);
+  const loadFiredRef = useRef(false);
   const latestSrcDocRef = useRef(srcDoc);
   // The document present at the instant srcDoc changed - i.e. the one about to
   // be torn down. contentDocument keeps pointing at it until the browser swaps
@@ -129,6 +162,7 @@ export function EmailBodyFrame({
   useLayoutEffect(() => {
     latestSrcDocRef.current = srcDoc;
     initializedDocRef.current = null;
+    loadFiredRef.current = false;
     // Runs during commit, before the browser processes the new srcDoc, so
     // contentDocument here is still the outgoing document.
     staleDocRef.current = frameRef.current?.contentDocument ?? null;
@@ -144,6 +178,11 @@ export function EmailBodyFrame({
       // fresh srcDoc document reports URL 'about:srcdoc'), and anything that
       // hasn't finished parsing yet. What fires load has loaded.
       if (!loaded && (doc === staleDocRef.current || doc.URL !== 'about:srcdoc' || doc.readyState === 'loading')) return;
+      // Firefox returns null from getComputedStyle while the iframe (or an
+      // ancestor, e.g. mvAwaitingConversation, mvOpenFolded, or an inactive
+      // Pro tab) is display:none. Wait until the frame has a presentation so
+      // dark mode, text scaling and height measurement read computed styles.
+      if (doc.defaultView && !doc.defaultView.getComputedStyle(doc.documentElement)) return;
       if (initializedDocRef.current === doc) return;
       initializedDocRef.current = doc;
 
@@ -298,7 +337,7 @@ export function EmailBodyFrame({
           measure: () => measureEmailFrameHeight(doc),
           write: (height) => {
             iframe.style.height = height + 'px';
-            callbacksRef.current.onHeight?.(height);
+            if (frameRef.current === iframe) callbacksRef.current.onHeight?.(height);
           },
           fitEnabled: () => fitRef.current.enabled !== false,
         });
@@ -419,7 +458,8 @@ export function EmailBodyFrame({
     } catch {
       // Cross-origin restrictions - iframe will still display content
     }
-  }, [frameRef, recolorDark, ownDarkStyles, remoteContentAllowed, emailId, t, onCidLink, onSelection, onMention, selectionMenu.openRef, downloadsOffRef]);
+    reveal(iframe);
+  }, [frameRef, recolorDark, ownDarkStyles, remoteContentAllowed, emailId, t, onCidLink, onSelection, onMention, selectionMenu.openRef, downloadsOffRef, reveal]);
 
   // Wire up the iframe as soon as its sandboxed document has parsed, rather than
   // waiting for the iframe 'load' event. 'load' also waits on every subresource,
@@ -433,29 +473,63 @@ export function EmailBodyFrame({
   // frame: the body stays hidden until it is wired (dark mode), so a coarser
   // poll showed an empty pane for a few frames on every open.
   useEffect(() => {
-    if (!frameRef.current) return;
+    const iframe = frameRef.current;
+    if (!iframe) return;
     let readyPoll = 0;
     const check = () => {
-      wire(false);
+      wire(loadFiredRef.current);
       if (!initializedDocRef.current) readyPoll = window.requestAnimationFrame(check);
     };
     readyPoll = window.requestAnimationFrame(check);
-    // Safety stop: the 'load' backstop covers anything the poll somehow misses.
+    // Safety stop: the 'load' backstop and the visibility observer below cover
+    // anything the poll misses (including a frame hidden under display:none in
+    // Firefox until its container becomes visible again).
     const stop = window.setTimeout(() => window.cancelAnimationFrame(readyPoll), 15000);
-    return () => { window.cancelAnimationFrame(readyPoll); window.clearTimeout(stop); };
+    let revealObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      revealObserver = new ResizeObserver(() => {
+        if (iframe.contentDocument !== initializedDocRef.current) {
+          wire(loadFiredRef.current);
+        }
+      });
+      revealObserver.observe(iframe);
+    }
+    return () => {
+      window.cancelAnimationFrame(readyPoll);
+      window.clearTimeout(stop);
+      revealObserver?.disconnect();
+    };
   }, [srcDoc, wire, frameRef]);
 
   return (
     <>
+    {outgoing && (
+      <iframe
+        key={outgoing.id}
+        data-frame={outgoing.id}
+        srcDoc={outgoing.srcDoc}
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+        title={outgoing.title}
+        className="w-full border-0 block print:hidden"
+        scrolling="no"
+        style={outgoing.style}
+        inert
+      />
+    )}
     <iframe
+      key={current.id}
+      data-frame={current.id}
       ref={frameRef}
       srcDoc={srcDoc}
       sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
       title={title}
       className={printable ? "w-full border-0 block" : "w-full border-0 block print:hidden"}
       scrolling="no"
-      style={style}
-      onLoad={() => wire(true)}
+      style={outgoing ? { ...style, ...SETTING_UP } : style}
+      onLoad={() => {
+        loadFiredRef.current = true;
+        wire(true);
+      }}
     />
     {wired?.srcDoc === srcDoc && <ReaderLinkStatus frame={wired} />}
     </>

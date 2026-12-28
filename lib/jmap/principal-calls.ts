@@ -2,7 +2,7 @@
  * Principals in the Bulwark layer: the directory listing, lookups by
  * address, account owners, and free/busy availability.
  */
-import type { BusyPeriod, Principal, PrincipalAvailability, PrincipalListing } from "./types";
+import type { Principal, PrincipalAvailability, PrincipalListing } from "./types";
 import { jmapError, type JmapErrorInfo } from "./core/errors";
 import { PrincipalsRequestError } from "./principals-error";
 import type { ClientHost } from "./client-host";
@@ -29,14 +29,16 @@ export class PrincipalSteps {
    * that (500).
    *
    * Stalwart 1.0 refuses Principal/query with `forbidden` unless the
-   * administrator allows directory queries, which is off by default; 0.16
-   * does the same for a role without the query permission. The chained get
-   * then fails with `invalidResultReference`, so only the query's own error
-   * says why. The listing is then `restricted` to what Principal/get without
-   * ids still returns: on 1.0 the principals the user knows, on 0.16
-   * everyone, unless the role may not read principals either.
+   * administrator allows directory queries, which is off by default. The
+   * chained get then fails with `invalidResultReference`, so only the query's
+   * own error says why. The listing is then `restricted` to what
+   * Principal/get without ids still returns: the principals the user knows,
+   * unless the role may not read principals either.
    */
-  async listPrincipals(targetAccountId?: string, options?: { throwOnError?: boolean }): Promise<PrincipalListing> {
+  async listPrincipals(
+    targetAccountId?: string,
+    options?: { throwOnError?: boolean; background?: boolean },
+  ): Promise<PrincipalListing> {
     if (!this.c.api.supportsPrincipals()) return { principals: [], status: "ok" };
     const accountId = targetAccountId || this.c.accountId;
     const pageSize = this.c.api.getMaxObjectsInGet();
@@ -44,13 +46,13 @@ export class PrincipalSteps {
     const all: Principal[] = [];
     try {
       for (let position = 0; position < MAX_PRINCIPALS;) {
-        const page = await this.#queryPrincipals(accountId, { position, limit: pageSize });
+        const page = await this.#queryPrincipals(accountId, { position, limit: pageSize }, options?.background);
         if (!page.ok) {
           const { error } = page;
           if (options?.throwOnError) throw new PrincipalsRequestError(error?.type ?? null, error?.description);
           if (page.forbidden) {
             return {
-              principals: await this.#getKnownPrincipals(accountId),
+              principals: await this.#getKnownPrincipals(accountId, options?.background),
               status: "restricted",
               ...(page.directoryQueriesOff ? { directoryQueriesOff: true } : {}),
             };
@@ -84,11 +86,13 @@ export class PrincipalSteps {
   async #queryPrincipals(
     accountId: string,
     args: { filter?: Record<string, unknown>; position?: number; limit: number },
+    background?: boolean,
   ): Promise<
     | { ok: true; ids: string[]; list: Principal[] }
     | { ok: false; forbidden: boolean; directoryQueriesOff: boolean; error: JmapErrorInfo | undefined }
   > {
-    const page = await principals.queryPrincipals(this.c.transport, accountId, args);
+    const transport = background ? this.c.backgroundTransport : this.c.transport;
+    const page = await principals.queryPrincipals(transport, accountId, args);
     if (!page.ok) {
       const { error } = page;
       return { ok: false, forbidden: error?.type === "forbidden", directoryQueriesOff: error?.description === DIRECTORY_QUERIES_OFF, error };
@@ -96,7 +100,7 @@ export class PrincipalSteps {
     return { ok: true, ids: page.ids, list: page.list.map((p) => ({ ...p, accountId })) };
   }
   /** The principals of {@link listPrincipals}, without the status. */
-  async getPrincipals(targetAccountId?: string, options?: { throwOnError?: boolean }): Promise<Principal[]> {
+  async getPrincipals(targetAccountId?: string, options?: { throwOnError?: boolean; background?: boolean }): Promise<Principal[]> {
     return (await this.listPrincipals(targetAccountId, options)).principals;
   }
   /**
@@ -105,9 +109,10 @@ export class PrincipalSteps {
    * account, their groups and the accounts that shared something with them.
    * Empty when that is refused too.
    */
-  async #getKnownPrincipals(accountId: string): Promise<Principal[]> {
+  async #getKnownPrincipals(accountId: string, background?: boolean): Promise<Principal[]> {
     try {
-      const result = await principals.getPrincipals(this.c.transport, accountId, null, principals.PRINCIPAL_PROPERTIES, { onError: 'empty', empty: null });
+      const transport = background ? this.c.backgroundTransport : this.c.transport;
+      const result = await principals.getPrincipals(transport, accountId, null, principals.PRINCIPAL_PROPERTIES, { onError: 'empty', empty: null });
       return (result?.list ?? []).map((p) => ({ ...p, accountId }));
     } catch (error) {
       console.error("Failed to fetch principals:", error);
@@ -116,21 +121,17 @@ export class PrincipalSteps {
   }
   // ── Principal/getAvailability (free/busy) ──────────────────────
 
-  /** Whether the server can answer free/busy queries for its principals. */
-  supportsAvailability(): boolean {
-    return this.c.api.supportsPrincipals() && this.c.api.hasCapability(principals.PRINCIPALS_AVAILABILITY_CAPABILITY);
-  }
   /**
    * Whether this user may ask for other people's free/busy. The session
    * advertises free/busy either way, so the answer comes from the user's own
    * principal: Stalwart 1.0 sets `capabilities[calendars].mayGetAvailability`
    * to false while the administrator has directory queries off, and answers
-   * every getAvailability with `forbidden` then. 0.16 leaves that object
-   * empty, which means go ahead. A `forbidden` answer here (a role without
-   * the principal permissions) means no as well; other failures throw.
+   * every getAvailability with `forbidden` then. A server that doesn't name
+   * it means go ahead. A `forbidden` answer here (a role without the
+   * principal permissions) means no as well; other failures throw.
    */
   async mayGetAvailability(): Promise<boolean> {
-    if (!this.supportsAvailability()) return false;
+    if (!this.c.api.supportsAvailability()) return false;
     const principalsCapability = this.c.api.getAccountCapability("urn:ietf:params:jmap:principals") as
       { currentUserPrincipalId?: string | null } | undefined;
     const ownId = principalsCapability?.currentUserPrincipalId || this.c.accountId;
@@ -186,26 +187,16 @@ export class PrincipalSteps {
     }
   }
   /**
-   * The busy periods of a principal between `utcStart` and `utcEnd`
-   * (Principal/getAvailability). Event details are never requested: this
-   * only tells whether an attendee is free, not what they are doing.
-   * A refusal throws with the JMAP error type: `forbidden` when the server
-   * won't answer free/busy for this user, `rateLimit` on Stalwart 1.0 after
-   * 100 calls a minute.
-   */
-  async getPrincipalAvailability(principalId: string, utcStart: Date, utcEnd: Date): Promise<BusyPeriod[]> {
-    if (!this.supportsAvailability()) return [];
-    return principals.getAvailability(this.c.transport, this.c.accountId, principalId, utcStart, utcEnd);
-  }
-  /**
    * The busy periods of several principals over one window, batched into as
    * few requests as maxCallsInRequest allows: Principal/getAvailability takes
    * a single id. Each principal gets its periods, or the error type its call
-   * was refused with. Batching saves round trips only: Stalwart 1.0 counts
-   * every call against its limit of 100 a minute. A failed request throws.
+   * was refused with: `forbidden` when the server won't answer free/busy for
+   * this user, `rateLimit` past Stalwart 1.0's limit of 100 a minute, which
+   * counts every call, batched or not. A failed request throws. Event details
+   * are never requested: this only tells whether someone is free.
    */
   async getPrincipalsAvailability(principalIds: string[], utcStart: Date, utcEnd: Date): Promise<Record<string, PrincipalAvailability>> {
-    if (!this.supportsAvailability()) return {};
+    if (!this.c.api.supportsAvailability()) return {};
     return principals.getAvailabilities(this.c.transport, this.c.accountId, principalIds, utcStart, utcEnd);
   }
   /**

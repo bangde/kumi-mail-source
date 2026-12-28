@@ -26,7 +26,7 @@ function request(nonce = 'n0nce'): Request {
 
 beforeEach(() => {
   files.clear();
-  files.set(MANIFEST, JSON.stringify({ script: 'runtime-ABC.js', style: 'kit-123.css', preload: ['chunk-ICONS.js'], slotPreload: ['chunk-DOM.js'] }));
+  files.set(MANIFEST, JSON.stringify({ script: 'runtime-ABC.js', style: 'kit-123.css', preload: ['chunk-ICONS.js'], slotScript: 'slot-ABC.js', slotPreload: ['chunk-DOM.js'] }));
   vi.stubEnv('NODE_ENV', 'development'); // re-read the manifest for every test
 });
 
@@ -58,6 +58,20 @@ describe('plugin sandbox document', () => {
 
     expect(slot).toContain('href="/plugin-sandbox-assets/chunk-DOM.js"');
     expect(background).not.toContain('chunk-DOM.js');
+  });
+
+  // Every file is a round trip in every frame (opaque origins get no HTTP cache).
+  it('gives slot frames their own script with the renderer in it, and only its chunks', async () => {
+    files.set(MANIFEST, JSON.stringify({ script: 'runtime-ABC.js', style: 'kit-123.css', preload: ['chunk-ICONS.js'], slotScript: 'slot-XYZ.js', slotPreload: ['chunk-REACT.js'] }));
+    const slot = await (await untrusted(new Request('http://localhost:3000/plugin-sandbox?frame=slot', { headers: { 'x-nonce': 'n' } }))).text();
+    const background = await (await untrusted(request())).text();
+
+    expect(slot).toContain('src="/plugin-sandbox-assets/slot-XYZ.js"');
+    expect(slot).toContain('href="/plugin-sandbox-assets/chunk-REACT.js"');
+    expect(slot).not.toContain('runtime-ABC.js');
+    expect(slot).not.toContain('chunk-ICONS.js');
+    expect(background).toContain('src="/plugin-sandbox-assets/runtime-ABC.js"');
+    expect(background).not.toContain('slot-XYZ.js');
   });
 
   it('serves the assets under the base path', async () => {

@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl';
 import { head, resolveHead, subscribe } from '@/lib/plugin-sandbox/consent';
 import { ModalShell } from '@/components/ui/modal-shell';
 import { HIGH_RISK_PERMISSIONS } from '@/lib/plugin-sandbox/permission-text';
+import { MEDIA_PERMISSIONS } from '@/lib/plugin-types';
 import { Button } from '@/components/ui/button';
 import { PluginPermissionList } from './plugin-permission-list';
 
@@ -18,11 +19,18 @@ export function PluginConsentDialog(): React.JSX.Element | null {
   const id = useId();
 
   if (!current) return null;
-  const risky = current.permissions.some((p) => HIGH_RISK_PERMISSIONS.has(p));
+  // The note is about mail; the microphone, camera and screen say for themselves what they are.
+  const risky = current.permissions.some((p) => HIGH_RISK_PERMISSIONS.has(p) && !(MEDIA_PERMISSIONS as readonly string[]).includes(p));
+  // An update asks only for what is new in it.
+  const title = current.updatedTo
+    ? t('update_title', { name: current.pluginName, version: current.updatedTo })
+    : t('title', { name: current.pluginName });
 
   return (
     <ModalShell
-      title={t('title', { name: current.pluginName })}
+      key={current.id}
+      answerGuard={current.id}
+      title={title}
       onClose={() => resolveHead(false)}
       closeOnBackdrop
       labelledBy={`${id}-title`}
@@ -31,9 +39,9 @@ export function PluginConsentDialog(): React.JSX.Element | null {
     >
       <div className="p-5 pb-3">
         <h2 id={`${id}-title`} className="text-lg font-semibold text-foreground">
-          {t('title', { name: current.pluginName })}
+          {title}
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">{t('intro')}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{current.updatedTo ? t('update_intro') : t('intro')}</p>
         {risky && (
           <p className="mt-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-foreground">{t('high_risk_note')}</p>
         )}
@@ -48,8 +56,8 @@ export function PluginConsentDialog(): React.JSX.Element | null {
       <div className="flex flex-col gap-3 p-5 pt-4 sm:flex-row sm:items-center sm:justify-between">
         <span className="text-xs text-muted-foreground">{t('revoke_hint')}</span>
         <div className="flex justify-end gap-2">
-          <Button variant="outline" className="whitespace-nowrap" onClick={() => resolveHead(false)}>{t('deny')}</Button>
-          <Button autoFocus className="whitespace-nowrap" onClick={() => resolveHead(true)}>{t('allow')}</Button>
+          <Button data-initial-focus="" variant="outline" className="whitespace-nowrap" onClick={() => resolveHead(false)}>{t('deny')}</Button>
+          <Button className="whitespace-nowrap" onClick={() => resolveHead(true)}>{t('allow')}</Button>
         </div>
       </div>
     </ModalShell>

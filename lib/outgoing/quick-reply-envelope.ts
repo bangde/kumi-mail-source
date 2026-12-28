@@ -1,7 +1,9 @@
 import type { IJMAPClient } from '@/lib/jmap/client-interface';
 import type { Email, Identity } from '@/lib/jmap/types';
+import type { RescuedDraft } from '@/lib/popout/channel';
+import { noteDraftsDeleted } from '@/lib/compose/deleted-drafts';
 import { computeReplyThreadingHeaders } from '@/lib/email-threading';
-import { deliveryAddresses, findDraftIdentityId, findReplyIdentityId } from '@/lib/reply-identity';
+import { deliveryAddresses, findComposeIdentityId, findDraftIdentityId, findReplyIdentityId } from '@/lib/reply-identity';
 import { buildReplyRecipients, isSelfSent } from '@/lib/reply-recipients';
 import { buildReplySubject } from '@/lib/subject-prefix';
 
@@ -30,20 +32,28 @@ export interface QuickReplyEnvelope {
  * lib/plugin-reply-identity.ts), shown under the box. It wins when it is
  * one of `identities`.
  */
-export function quickReplyEnvelope(email: ReplySource, identities: Identity[], pluginIdentityId?: string | null): QuickReplyEnvelope {
+export function quickReplyEnvelope(
+  email: ReplySource,
+  identities: Identity[],
+  pluginIdentityId?: string | null,
+  selfSentEmails?: string[],
+): QuickReplyEnvelope {
   const ownIdentityEmails = identities.map((i) => i.email).filter(Boolean);
+  const selfSent = selfSentEmails ?? ownIdentityEmails;
   const replySource = { from: email.from, replyToAddresses: email.replyTo, to: email.to, cc: email.cc };
-  const recipients = quickReplyRecipients(email, identities).map((r) => r.email);
+  const recipients = quickReplyRecipients(email, identities, selfSentEmails).map((r) => r.email);
   const primaryIdentity = identities[0];
-  const selfSentIdentityId = isSelfSent(replySource, ownIdentityEmails)
+  const selfSentIdentityId = isSelfSent(replySource, selfSent)
     ? findDraftIdentityId(identities, email.from?.[0])
     : null;
-  const sendingIdentityId = selfSentIdentityId ?? findReplyIdentityId(identities, {
-    to: email.to,
-    cc: email.cc,
-    bcc: email.bcc,
-    deliveredTo: deliveryAddresses(email.headers),
-  });
+  const sendingIdentityId = selfSentIdentityId
+    ?? findReplyIdentityId(identities, {
+      to: email.to,
+      cc: email.cc,
+      bcc: email.bcc,
+      deliveredTo: deliveryAddresses(email.headers),
+    })
+    ?? (selfSentEmails?.[0] ? findComposeIdentityId(identities, selfSentEmails[0]) : null);
   const pluginIdentity = pluginIdentityId ? identities.find((i) => i.id === pluginIdentityId) : undefined;
   const sendingIdentity = pluginIdentity
     || (sendingIdentityId ? identities.find((i) => i.id === sendingIdentityId) : undefined)
@@ -55,47 +65,124 @@ export function quickReplyEnvelope(email: ReplySource, identities: Identity[], p
  * The people a quick reply goes to, with their names, by the same rules as
  * quickReplyEnvelope: for the box's "Reply to Ben Carter…" placeholder.
  */
-export function quickReplyRecipients(email: ReplySource, identities: Identity[]): { name?: string; email: string }[] {
+export function quickReplyRecipients(
+  email: ReplySource,
+  identities: Identity[],
+  selfSentEmails?: string[],
+): { name?: string; email: string }[] {
   const ownIdentityEmails = identities.map((i) => i.email).filter(Boolean);
   const replySource = { from: email.from, replyToAddresses: email.replyTo, to: email.to, cc: email.cc };
-  return buildReplyRecipients(replySource, 'reply', ownIdentityEmails).to
+  return buildReplyRecipients(replySource, 'reply', ownIdentityEmails, selfSentEmails ?? ownIdentityEmails).to
     .filter((r): r is typeof r & { email: string } => Boolean(r.email))
     .map((r) => ({ name: r.name || undefined, email: r.email }));
 }
 
-/**
- * Saves the text of a quick reply as a draft reply: before an automatic
- * sign-out (lib/compose-flush-registry.ts), or when its send failed after the
- * reader moved on (lib/outgoing/unsent-quick-reply.ts). Plain text, threaded
- * like the reply would be (In-Reply-To, References), to the recipients and
- * from the identity the reply would have had; the signature is added when it
- * is sent. Resolves to the draft's id.
- */
-export async function saveQuickReplyDraft(input: {
-  client: IJMAPClient;
+interface QuickReplyDraftInput {
   email: Email;
   identities: Identity[];
   body: string;
   replyPrefix: string;
   /** The identity a plugin picked for the quick reply, see quickReplyEnvelope. */
   pluginIdentityId?: string | null;
-}): Promise<string> {
-  const { client, email, identities, body, replyPrefix } = input;
-  const { recipients, sendingIdentity } = quickReplyEnvelope(email, identities, input.pluginIdentityId);
+  /** Self-sent addresses scoped to the mailbox holding `email` (#2194). */
+  selfSentEmails?: string[];
+}
+
+/** The draft reply saveQuickReplyDraft saves. */
+function quickReplyDraft(input: QuickReplyDraftInput) {
+  const { email, identities, body, replyPrefix } = input;
+  const { recipients, sendingIdentity } = quickReplyEnvelope(email, identities, input.pluginIdentityId, input.selfSentEmails);
   const threading = computeReplyThreadingHeaders({ messageId: email.messageId, references: email.references });
-  return client.createDraft(
-    recipients,
-    buildReplySubject(email.subject || '', replyPrefix),
+  return {
+    to: recipients,
+    subject: buildReplySubject(email.subject || '', replyPrefix),
     body,
+    identityId: sendingIdentity?.id,
+    fromEmail: sendingIdentity?.email,
+    fromName: sendingIdentity?.name || undefined,
+    inReplyTo: threading?.inReplyTo,
+    references: threading?.references,
+  };
+}
+
+/**
+ * The JMAP account each of these drafts was saved in, by the client that saved
+ * it. Ids repeat across accounts, so a draft that is not in here is neither
+ * replaced nor deleted.
+ */
+const savedIn = new WeakMap<IJMAPClient, Map<string, string | undefined>>();
+
+/**
+ * Saves the text of a quick reply as a draft reply: before an automatic
+ * sign-out (lib/compose-flush-registry.ts), when its message is left, or when
+ * its send failed after the reader moved on (lib/outgoing/unsent-quick-reply.ts).
+ * Plain text, threaded like the reply would be (In-Reply-To, References), to
+ * the recipients and from the identity the reply would have had; the signature
+ * is added when it is sent. It takes the place of `draftId`, saved here before.
+ * Resolves to the draft's id.
+ */
+export async function saveQuickReplyDraft({ client, draftId, ...input }: QuickReplyDraftInput & { client: IJMAPClient; draftId?: string }): Promise<string> {
+  const draft = quickReplyDraft(input);
+  const saved = savedIn.get(client) ?? new Map<string, string | undefined>();
+  savedIn.set(client, saved);
+  const replaces = draftId && saved.has(draftId) ? draftId : undefined;
+  const accountId = client.resolveSendAccountId ? await client.resolveSendAccountId(draft.fromEmail) : undefined;
+  const id = await client.createDraft(
+    draft.to,
+    draft.subject,
+    draft.body,
     undefined,
     undefined,
-    sendingIdentity?.id,
-    sendingIdentity?.email,
+    draft.identityId,
+    draft.fromEmail,
+    replaces,
     undefined,
+    draft.fromName,
     undefined,
-    sendingIdentity?.name || undefined,
-    undefined,
-    threading?.inReplyTo,
-    threading?.references,
+    draft.inReplyTo,
+    draft.references,
+    ...(accountId || replaces ? [{ accountId, ...(replaces ? { previousDraftAccountId: saved.get(replaces) } : {}) }] : []),
   );
+  if (replaces) saved.delete(replaces);
+  saved.set(id, accountId);
+  return id;
+}
+
+/** Deletes a draft saveQuickReplyDraft made, once its reply is out. Best effort: it stays when that fails. */
+export async function removeQuickReplyDraft(client: IJMAPClient, draftId: string): Promise<void> {
+  const saved = savedIn.get(client);
+  if (!saved?.has(draftId)) return;
+  const accountId = saved.get(draftId);
+  try {
+    await client.deleteEmail(draftId, accountId);
+    saved.delete(draftId);
+    noteDraftsDeleted({ ids: [draftId], accountId });
+  } catch (error) {
+    console.error('Failed to delete the draft of a sent quick reply:', error);
+  }
+}
+
+/**
+ * The same draft for the main window to save through `login`, whose client here
+ * is `client`, as a message window closes (watchMainWindow).
+ */
+export function rescuedQuickReply({ login, client, draftId, ...input }: QuickReplyDraftInput & { login: string; client?: IJMAPClient; draftId?: string }): RescuedDraft {
+  const draft = quickReplyDraft(input);
+  const saved = client && savedIn.get(client);
+  const replaces = draftId && saved?.has(draftId) ? draftId : undefined;
+  const previousAccountId = replaces && saved?.get(replaces);
+  return {
+    ...draft,
+    localAccountId: login,
+    cc: [],
+    bcc: [],
+    attachments: [],
+    ...(replaces ? { draftId: replaces, options: { previousDraftAccountId: previousAccountId } } : {}),
+    state: {
+      to: draft.to.join(', '), cc: '', bcc: '', subject: draft.subject, body: draft.body, showCc: false, showBcc: false,
+      selectedIdentityId: draft.identityId ?? null, subAddressTag: '', mode: 'compose', draftId: replaces ?? null, plainTextMode: true,
+      ...(replaces ? { draftAccountId: previousAccountId, draftLocalAccountId: login } : {}),
+      composerLogin: login, inReplyTo: draft.inReplyTo, references: draft.references, unsaved: true,
+    },
+  };
 }

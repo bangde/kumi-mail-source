@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JMAPClient } from '@/lib/jmap/client';
+import { SessionConnection } from '@/lib/jmap/core/session';
 import { useAuthStore } from '@/stores/auth-store';
 import { useAccountStore } from '@/stores/account-store';
 import { usePolicyStore } from '@/stores/policy-store';
@@ -28,8 +29,12 @@ let apiFails: 'no' | 'network' | 'gateway' = 'no';
 let server: FakeJmapMail;
 let store: InProcessStore;
 
+// A read the network failed is sent once more after a second: not waited for here.
+const networkRetryDelay = SessionConnection.NETWORK_RETRY_DELAY_MS;
+
 beforeEach(async () => {
   probeOk = true;
+  SessionConnection.NETWORK_RETRY_DELAY_MS = 0;
   apiFails = 'no';
   server = new FakeJmapMail({ mailboxes: [
     { id: 'inbox', name: 'Inbox', role: 'inbox', totalEmails: 2, unreadEmails: 2 },
@@ -60,6 +65,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  SessionConnection.NETWORK_RETRY_DELAY_MS = networkRetryDelay;
   await wipeEverything();
   setStoreBackend(null);
 });
@@ -314,6 +320,23 @@ describe('saying a connection is needed', () => {
       await getOfflineHooks()?.answer(client, [['Identity/set', { create: { x: { email: 'a@example.org' } } }, '0']]);
     });
     expect(notices.filter((n) => n.kind === 'refused-other')).toHaveLength(1);
+    stop();
+  });
+
+  it('for a scheduled message that is cancelled, not for the list of scheduled messages', async () => {
+    // The notice of the test before holds back the next one for a while.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    const { client, stop } = await ready();
+    const { getOfflineHooks } = await import('@/lib/jmap/offline-hooks');
+    const notices: { kind: string }[] = [];
+    setOfflineNotifier((notice) => notices.push(notice));
+    await offline(async () => {
+      await getOfflineHooks()?.answer(client, [['EmailSubmission/query', { filter: { undoStatus: 'pending' } }, '0'], ['EmailSubmission/get', { ids: [] }, '1']]);
+      expect(notices.filter((n) => n.kind.startsWith('refused'))).toEqual([]);
+      await getOfflineHooks()?.answer(client, [['EmailSubmission/set', { update: { s1: { undoStatus: 'canceled' } } }, '0']]);
+    });
+    expect(notices.filter((n) => n.kind === 'refused-other')).toHaveLength(1);
+    now.mockRestore();
     stop();
   });
 });

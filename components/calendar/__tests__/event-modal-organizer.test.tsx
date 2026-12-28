@@ -5,20 +5,13 @@ import type { Calendar, CalendarEvent, CalendarParticipant } from '@/lib/jmap/ty
 import { AUTO_TIME_ZONE } from '@/lib/timezone';
 import { useSettingsStore } from '@/stores/settings-store';
 import { getEventStartDate } from '@/lib/calendar-utils';
-
-// Show as, status, visibility, colour, invitations and files sit under More options.
-function openMoreOptions() {
-  const more = screen.queryByRole('button', { name: 'quick_create.more_options' });
-  if (more) fireEvent.click(more);
-}
-
+import { openMoreOptions } from './helpers/event-editor';
 
 // The editor rewrote the organizer on every save of an event with attendees,
 // to the user's first address, and put every attendee back to needs-action.
 // An invitation the user saved in their own calendar became the user's, and
 // their answer was gone. It now keeps the event's organizer and the answers
 // of attendees who stay.
-
 
 const calendars = [{
   id: 'cal', name: 'Personal', color: '#123456', isDefault: true,
@@ -144,7 +137,8 @@ describe.each<['0.16' | '1.0']>([['0.16'], ['1.0']])('EventModal answers after a
     );
     fireEvent.click(screen.getByText('events.edit'));
     edit(container);
-    fireEvent.click(screen.getByText('form.save'));
+    // A changed series says on the button what it saves.
+    fireEvent.click(screen.getByText(/^(form\.save|save_this_event)$/));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     return onSave.mock.calls[0][0] as Partial<CalendarEvent>;
   }
@@ -215,7 +209,9 @@ describe.each<['0.16' | '1.0']>([['0.16'], ['1.0']])('EventModal answers after a
     const custom = weekly({ byDay: [{ '@type': 'NDay', day: 'mo' }], count: 5 });
     const touched = await save(custom, pickRecurrence('custom', 'weekly'));
     cleanup();
-    const untouched = await save(custom, () => {});
+    const untouched = await save(custom, () => {
+      fireEvent.change(screen.getByPlaceholderText('form.title_example'), { target: { value: 'Planning, room 2' } });
+    });
 
     // Switched to a plain weekly rule: a change.
     expect(statuses(touched)).toEqual({ org: 'accepted', bob: 'needs-action', carol: 'needs-action' });
@@ -340,5 +336,30 @@ describe('EventModal editor state on save', () => {
     expect(editor.when.allDay).toBe(false);
     expect(editor.when.start.getTime()).toBe(getEventStartDate(event).getTime());
     expect(editor.when.end.getTime() - editor.when.start.getTime()).toBe(3_600_000);
+  });
+});
+
+describe('past meeting notice', () => {
+  const past = { ...meeting('me@example.com', {
+    org: participant('1.0', 'me@example.com', true, 'accepted'),
+    guest: participant('1.0', 'guest@example.org', false, 'accepted'),
+  }), start: '2001-01-01T10:00:00' };
+
+  it.each([
+    ['past meeting', {}, true],
+    ['finished series', { recurrenceRules: [{ frequency: 'weekly', count: 3 }] }, true],
+    ['long finished series', { recurrenceRules: [{ frequency: 'daily', until: '2010-01-01T10:00:00' }] }, true],
+    ['series with a moved final meeting', {
+      recurrenceRules: [{ frequency: 'weekly', count: 2 }],
+      recurrenceOverrides: { '2001-01-08T10:00:00': { start: '2099-01-01T10:00:00' } },
+    }, false],
+    ['ongoing series', { recurrenceRules: [{ frequency: 'weekly' }] }, false],
+    ['edited past occurrence', { recurrenceId: past.start, recurrenceRules: [{ frequency: 'weekly' }] }, true],
+    ['future meeting', { start: '2099-01-01T10:00:00' }, false],
+    ['no guests', { participants: null }, false],
+  ] as const)('checks the end of the %s', (_, changes, show) => {
+    render(<EventModal event={{ ...past, ...changes } as CalendarEvent} calendars={calendars}
+      onSave={vi.fn()} onClose={vi.fn()} currentUserEmails={['me@example.com']} startInEditMode />);
+    expect(!!screen.queryByText('participants.past_event')).toBe(show);
   });
 });

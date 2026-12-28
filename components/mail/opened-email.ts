@@ -1,5 +1,6 @@
 import { type Email } from "@/lib/jmap/types";
 import { annotateScheduledEmail } from "@/stores/email/scheduled";
+import type { StoreGet } from "@/stores/email/types";
 
 type OpenTarget = { id: string } & Partial<Pick<Email, 'sourceClientAccountId' | 'sourceAccountId'>>;
 
@@ -25,11 +26,11 @@ export function listEmailFor(activeEmails: Email[], email: OpenTarget): Partial<
  * the pending submissions or the list row, and the list row's account stamps.
  */
 export function stampOpenedEmail(
-  fullEmail: Email,
+  get: StoreGet, fullEmail: Email,
   listEmail: Partial<Email> | undefined,
-  scheduledSubmissionByEmailId: Parameters<typeof annotateScheduledEmail>[1],
+  scheduledSubmissionByEmailId: Parameters<typeof annotateScheduledEmail>[2],
 ): void {
-  const annotated = annotateScheduledEmail(fullEmail, scheduledSubmissionByEmailId);
+  const annotated = annotateScheduledEmail(get, fullEmail, scheduledSubmissionByEmailId);
   if (annotated.isScheduled) {
     fullEmail.scheduledSendAt = annotated.scheduledSendAt;
     fullEmail.emailSubmissionId = annotated.emailSubmissionId;
@@ -57,5 +58,7 @@ export function stampOpenedEmail(
   // unstamped, since threadKeyFor scopes keys by these stamps.
   fullEmail.sourceAccountId = listEmail?.sourceAccountId;
   fullEmail.sourceClientAccountId = listEmail?.sourceClientAccountId;
+  if (listEmail?.keywords) fullEmail.keywords = { ...listEmail.keywords };
+  if (listEmail?.mailboxIds) fullEmail.mailboxIds = { ...listEmail.mailboxIds };
 
 }

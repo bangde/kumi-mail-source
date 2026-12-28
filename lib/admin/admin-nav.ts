@@ -11,6 +11,8 @@
  * server, so no React in here. Icons live in the shell.
  */
 
+import { decodeSegment } from '@/lib/decode-segment';
+
 export const ADMIN_PAGE_IDS = [
   'settings',
   'auth',
@@ -76,12 +78,13 @@ export const ADMIN_PAGES: readonly AdminPageDef[] = [
   {
     id: 'settings',
     group: 'top',
-    keywords: 'settings application name jmap server url demo mode stalwart features search engine indexing',
+    keywords: 'settings application name jmap server url demo mode stalwart features search engine indexing imap smtp dovecot mail proxy',
     sections: [
       { id: 'general', keywords: 'app name jmap url internal url docker container custom endpoint demo mode stalwart indexing' },
       { id: 'login', keywords: 'version 2fa totp code access token remember me heading subtitle' },
       { id: 'servers', keywords: 'multi server domain auto pick list' },
       { id: 'wopi', keywords: 'wopi collabora onlyoffice office files host url' },
+      { id: 'scheduling', keywords: 'meeting polls booking pages appointments guests vote calendar doodle' },
       { id: 'bimi', keywords: 'bimi vmc cmc mark certificate sender logo icon dmarc' },
       { id: 'sender-check', keywords: 'trusted mail servers authserv authentication results unverified sender gateway spf dkim dmarc legacy proxy gmail' },
       { id: 'logging', keywords: 'log level format json text debug' },
@@ -173,6 +176,7 @@ export const ADMIN_PAGES: readonly AdminPageDef[] = [
     keywords: 'security external warning label recipients domains session timeout idle sign out third party traffic privacy',
     sections: [
       { id: 'external', keywords: 'external sender label recipient warning organisation domains contacts' },
+      { id: 'data-protection', keywords: 'dlp data loss prevention leak sensitive iban payment card attachment phrase block confirm classification' },
       { id: 'phishing', keywords: 'phishing report spam abuse security desk arf forward' },
       { id: 'sessions', keywords: 'idle timeout maximum length sign out warning' },
       { id: 'third-party', keywords: 'telemetry favicon relay directory outgoing hosts privacy gdpr' },
@@ -274,10 +278,11 @@ export const ADMIN_PAGES: readonly AdminPageDef[] = [
   {
     id: 'version',
     group: 'system',
-    keywords: 'version release upgrade check security advisory',
+    keywords: 'version release upgrade check security advisory automatic updates updater rollback',
     sections: [
-      { id: 'status', keywords: 'running latest release severity advisory' },
-      { id: 'schedule', keywords: 'last checked next' },
+      { id: 'status', keywords: 'running latest release severity advisory available update now roll back rollback restart reboot log history' },
+      { id: 'updates', keywords: 'automatic updater agent channel stable beta maintenance window time zone security releases os updates reboot' },
+      { id: 'schedule', keywords: 'version check hourly last checked next' },
       { id: 'source', keywords: 'endpoint disabled env' },
     ],
   },
@@ -351,9 +356,7 @@ export function parseAdminPath(pathname: string): AdminLocation | null {
     .slice(ADMIN_ROOT.length)
     .split('/')
     .filter(Boolean)
-    .map((segment) => {
-      try { return decodeURIComponent(segment); } catch { return segment; }
-    });
+    .map(decodeSegment);
   if (segments.length === 0) return { page: null, detail: null };
   const [first, ...rest] = segments;
   if (!isAdminPageId(first)) return { page: null, detail: null };

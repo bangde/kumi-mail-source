@@ -183,25 +183,29 @@ beforeEach(() => {
   } as never);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 async function mountPage() {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const counter = renderCounter();
   const view = render(<Profiler id="mail" onRender={counter.onRender}><MailApp /></Profiler>);
   counter.attach(view.container);
   await screen.findByText('message list', {}, { timeout: 5000 });
   // Let the mount settle (late effects, the folder list, lazy parts).
-  await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(400); });
   return counter;
 }
-const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
 
 // The limits: what the page drew when this test was written, per path.
 const LIMITS = {
   open: { commits: 5, renders: 210 },
-  folder: { commits: 1, renders: 94 },
+  // Two commits: the folder column settles one render after it is first drawn,
+  // which here is this switch (its folders are unfolded from the first render).
+  folder: { commits: 2, renders: 80 },
   search: { commits: 2, renders: 80 },
 };
 

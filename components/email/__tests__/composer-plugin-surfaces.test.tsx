@@ -10,6 +10,8 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { SLOT_CATALOG } from '@/lib/plugin-slot-catalog';
 import { requestPanel, resetPanelRequests } from '@/lib/plugin-sandbox/panel-requests';
 import { registerShortcuts } from '@/lib/plugin-sandbox/shortcuts';
+import { FRAME_ESCAPE_EVENT } from '@/lib/plugin-sandbox/frame-escape';
+import { useUIStore } from '@/stores/ui-store';
 
 // Plugin surfaces of the composer: frames above and below the message text
 // (fed the draft, at most every 2 seconds), and entries in the Send and
@@ -33,112 +35,17 @@ vi.mock('@/components/files/file-preview-modal', () => ({ FilePreviewModal: () =
 vi.mock('@/hooks/use-focus-trap', () => ({
   useFocusTrap: () => ({ current: null }),
 }));
-vi.mock('@/hooks/use-pro-multi-account-identities', () => ({
-  useProMultiAccountIdentities: () => ({ enabled: false, groups: [], allIdentities: [] }),
-  stripCrossAccountIdentityPrefix: (id: string) => ({ localAccountId: null, rawId: id }),
-}));
+vi.mock('@/hooks/use-pro-multi-account-identities', async () => (await import('./helpers/composer-mocks')).oneLogin());
 
 // ─── Store mocks ──────────────────────────────────────────────────────────────
 
-vi.mock('@/stores/auth-store', () => {
-  const state = {
-    client: null,
-    identities: [],
-    primaryIdentity: null,
-    isAuthenticated: false,
-    isDemoMode: false,
-    activeAccountId: null,
-    connectionLost: false,
-    getClientForAccount: () => undefined,
-    getAllConnectedClients: () => new Map(),
-    syncIdentities: () => {},
-    refreshIdentities: async () => {},
-  };
-  const hook = (sel?: (s: typeof state) => unknown) =>
-    typeof sel === 'function' ? sel(state) : state;
-  hook.getState = () => state;
-  hook.setState = (p: Partial<typeof state>) => Object.assign(state, p);
-  return { useAuthStore: hook };
-});
-
-vi.mock('@/stores/identity-store', () => {
-  const state = {
-    identities: [{ id: 'id-me', email: 'me@example.com', name: 'Me' }],
-    defaultIdentityId: 'id-me',
-  };
-  const hook = (sel?: (s: typeof state) => unknown) =>
-    typeof sel === 'function' ? sel(state) : state;
-  hook.getState = () => state;
-  hook.setState = (p: Partial<typeof state>) => Object.assign(state, p);
-  return { useIdentityStore: hook };
-});
-
-vi.mock('@/stores/account-store', () => {
-  const state = { accounts: [], getAccountById: () => undefined };
-  const hook = (sel?: (s: typeof state) => unknown) =>
-    typeof sel === 'function' ? sel(state) : state;
-  hook.getState = () => state;
-  hook.setState = (p: Partial<typeof state>) => Object.assign(state, p);
-  return { useAccountStore: hook };
-});
-
-vi.mock('@/stores/email-store', () => {
-  const state = {
-    draftSaveEnabled: false,
-    sendRawEmail: async () => ({ sent: true }),
-  };
-  const hook = (sel?: (s: typeof state) => unknown) =>
-    typeof sel === 'function' ? sel(state) : state;
-  hook.getState = () => state;
-  hook.setState = (p: Partial<typeof state>) => Object.assign(state, p);
-  return { useEmailStore: hook };
-});
-
-vi.mock('@/stores/settings-store', () => {
-  const state = {
-    timeFormat: '24h',
-    plainTextMode: false,
-    subAddressDelimiter: '+',
-    autoSelectReplyIdentity: true,
-    attachmentReminderEnabled: false,
-    attachmentReminderKeywords: [],
-    emptySubjectWarningEnabled: true,
-    sendDelaySeconds: 0,
-    signaturePosition: 'above_quote',
-    signatureSeparatorEnabled: false,
-    requestReadReceiptDefault: false,
-    addTrustedSender: () => {},
-    trustedSendersAddressBook: null,
-    updateSetting: () => {},
-  };
-  const hook = (sel?: (s: typeof state) => unknown) =>
-    typeof sel === 'function' ? sel(state) : state;
-  hook.getState = () => state;
-  hook.setState = (p: Partial<typeof state>) => Object.assign(state, p);
-  return { useSettingsStore: hook };
-});
-
-vi.mock('@/stores/contact-store', () => {
-  const state = {
-    contacts: [],
-    getAutocomplete: async () => [],
-    addToTrustedSendersBook: async () => {},
-  };
-  const hook = (sel?: (s: typeof state) => unknown) =>
-    typeof sel === 'function' ? sel(state) : state;
-  hook.getState = () => state;
-  hook.setState = (p: Partial<typeof state>) => Object.assign(state, p);
-  return { useContactStore: hook };
-});
-
-vi.mock('@/stores/template-store', () => {
-  const state = { templates: [], addTemplate: async () => {} };
-  const hook = (sel?: (s: typeof state) => unknown) =>
-    typeof sel === 'function' ? sel(state) : state;
-  hook.getState = () => state;
-  hook.setState = (p: Partial<typeof state>) => Object.assign(state, p);
-  return { useTemplateStore: hook };
-});
+vi.mock('@/stores/auth-store', async () => (await import('./helpers/composer-mocks')).authStore());
+vi.mock('@/stores/identity-store', async () => (await import('./helpers/composer-mocks')).identityStore());
+vi.mock('@/stores/account-store', async () => (await import('./helpers/composer-mocks')).accountStore());
+vi.mock('@/stores/email-store', async () => (await import('./helpers/composer-mocks')).emailStore());
+vi.mock('@/stores/settings-store', async () => (await import('./helpers/composer-mocks')).settingsStore());
+vi.mock('@/stores/contact-store', async () => (await import('./helpers/composer-mocks')).contactStore());
+vi.mock('@/stores/template-store', async () => (await import('./helpers/composer-mocks')).templateStore());
 
 // ─── Misc dependency mocks ────────────────────────────────────────────────────
 
@@ -146,55 +53,23 @@ vi.mock('@/stores/toast-store', () => ({
   toast: { info: () => {}, error: () => {}, success: () => {} },
 }));
 
-vi.mock('@/lib/plugin-hooks', () => ({
-  identityHooks: {
-    onSignatureRender: { size: 0, transform: async (value: unknown) => value },
-    onIdentitySelect: { size: 0, emit: async () => {} },
-    onSelectReplyIdentity: { size: 0 },
-  },
-  templateHooks: {
-    onTemplateRender: { size: 0, transform: async (value: unknown) => value },
-    onTemplateApply: { size: 0, emit: async () => {} },
-  },
+vi.mock('@/lib/plugin-hooks', async () => (await import('./helpers/composer-mocks')).pluginHooks({
   emailHooks: {
-    onComposerOpen: { call: async () => [] },
-    onRecipientChange: { call: async () => [] },
-    getRecipientSuggestions: { call: async () => [] },
-    onRecipientChipsChange: { transform: async (chips: unknown) => chips },
-    onDraftChange: { emit: () => {} },
-    onBeforeDraftAutoSave: { transform: async (draft: unknown) => draft },
-    onBeforeEmailSend: { intercept: async () => true, interceptOutcome: async () => 'allowed' },
-    onComposeSend: { takeOver: async () => 'default' },
-    onTransformOutgoingEmail: { transform: async (email: unknown) => email },
     onBeforeAttachmentUpload: { intercept: async () => true },
   },
-  contactHooks: {
-    search: { call: async () => [] },
-    onProvideRecipientSuggestions: { transform: async (initial: unknown) => initial },
-  },
+  // The layout's own hooks, which fire when a test turns the screen into a phone or tablet.
+  uiHooks: new Proxy({}, { get: () => ({ size: 0, emit: async () => {} }) }),
 }));
 
-vi.mock('@/lib/email-sanitization', () => ({
-  sanitizeSignatureHtml: (v: string) => v,
-  sanitizeEmailHtml: (v: string) => v,
-}));
+vi.mock('@/lib/email-sanitization', async () => (await import('./helpers/composer-mocks')).noSanitizing());
 
 vi.mock('@/lib/email-threading', () => ({
   computeReplyThreadingHeaders: () => ({ inReplyTo: [], references: [] }),
 }));
-vi.mock('@/lib/signature-utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/signature-utils')>()),
-  appendPlainTextSignature: (body: string) => body,
-  getPlainTextSignature: () => '',
-  plainTextBodyHasSignature: () => false,
-  plainTextBodyWithoutSignature: (body: string) => body,
-}));
+vi.mock('@/lib/signature-utils', async (original) => (await import('./helpers/composer-mocks')).noSignatureInText(await original()));
 vi.mock('@/lib/sub-addressing', () => ({ generateSubAddress: () => '' }));
 vi.mock('@/lib/debug', () => ({ debug: { log: () => {}, warn: () => {}, error: () => {} } }));
-vi.mock('@/components/email/quoted-html', () => ({
-  buildQuotedHtmlBlock: () => '',
-  serializeEditorContent: () => '',
-}));
+vi.mock('@/components/email/quoted-html', async () => (await import('./helpers/composer-mocks')).noQuotedHtml());
 vi.mock('@/lib/template-utils', () => ({ substitutePlaceholders: (s: string) => s }));
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
@@ -214,6 +89,20 @@ const DRAFT = {
 };
 
 const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+/** Lays out a surface's folding group `room` px wide with 32 px buttons; the rest of the page has no size. */
+function foldRoom(surface: string, room: number) {
+  const spies = [
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('data-plugin-actions') === surface ? room : 0;
+    }),
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-plugin-action-key') ? 32 : 0;
+    }),
+  ];
+  return () => spies.forEach((spy) => spy.mockRestore());
+}
+const shown = (el: HTMLElement) => el.style.display !== 'none';
 const draftOf = (el: HTMLElement) => slotProps(el).draft as { subject: string; to: string[]; htmlBody: string; identityId: string };
 
 const dispatch = vi.fn().mockResolvedValue(undefined);
@@ -408,10 +297,8 @@ describe('composer-options-menu and composer-toolbar-actions', () => {
     render(<EmailComposer initialData={DRAFT} onClose={vi.fn()} />);
     const button = screen.getByRole('button', { name: 'Assistant' });
     expect(button).toHaveAttribute('title', 'Assistant (Alt+A)');
+    expect(button).toHaveAttribute('aria-keyshortcuts', 'Alt+A');
     expect(button.className).toContain('h-9');
-    // In the bar only when it is wide enough next to the app's own buttons...
-    expect(button.className).toMatch(/(^|\s)hidden(\s|$)/);
-    expect(button.className).toContain('@[44rem]/composer-bar:inline-flex');
     let bar: HTMLElement | null = button;
     while (bar && !bar.classList.contains('@container/composer-bar')) bar = bar.parentElement;
     expect(bar).not.toBeNull();
@@ -420,13 +307,29 @@ describe('composer-options-menu and composer-toolbar-actions', () => {
     await act(async () => { fireEvent.click(button); });
     expect(dispatch).toHaveBeenCalledWith('ai', 'composer-toolbar-actions', 'ask', { composerId: expect.any(String) });
 
-    // ...and otherwise in the Options menu, which is shown only while narrow.
-    dispatch.mockClear();
+    // While it is in the row, the Options menu doesn't list it again.
     fireEvent.click(screen.getByTestId('composer-options-menu'));
-    const entry = screen.getByRole('menuitem', { name: 'Assistant' });
-    expect(entry.closest('[data-narrow-only]')!.className).toContain('@[44rem]/composer-bar:hidden');
-    await act(async () => { fireEvent.click(entry); });
-    expect(dispatch).toHaveBeenCalledWith('ai', 'composer-toolbar-actions', 'ask', { composerId: expect.any(String) });
+    expect(screen.queryByRole('menuitem', { name: 'Assistant' })).toBeNull();
+  });
+
+  it("lists the tools row's buttons that don't fit at the end of the Options menu", async () => {
+    const restore = foldRoom('composer-toolbar-actions', 40);
+    try {
+      act(() => setPluginActions('ai', 'Assistant', 'composer-toolbar-actions', [
+        { id: 'ask', label: 'Assistant', icon: 'sparkles' },
+        { id: 'fix', label: 'Fix grammar', icon: 'check' },
+      ]));
+      render(<EmailComposer initialData={DRAFT} onClose={vi.fn()} />);
+      expect(shown(screen.getByRole('button', { name: 'Assistant' }))).toBe(true);
+      expect(shown(document.querySelector('[data-plugin-action-key="ai:fix"]') as HTMLElement)).toBe(false);
+
+      fireEvent.click(screen.getByTestId('composer-options-menu'));
+      expect(screen.queryByRole('menuitem', { name: 'Assistant' })).toBeNull();
+      const entry = screen.getByRole('menuitem', { name: 'Fix grammar' });
+      expect(entry.closest('[role="group"]')).toHaveAttribute('aria-label', 'section');
+      await act(async () => { fireEvent.click(entry); });
+      expect(dispatch).toHaveBeenCalledWith('ai', 'composer-toolbar-actions', 'fix', { composerId: expect.any(String) });
+    } finally { restore(); }
   });
 
   it('refuses odd values for checked and description', () => {
@@ -456,7 +359,8 @@ describe('composer-format-actions', () => {
     const { container } = render(<EmailComposer initialData={DRAFT} onClose={vi.fn()} docked />);
     const toggle = container.querySelector('[data-formatting-toggle]') as HTMLElement;
     const button = screen.getByRole('button', { name: 'Emoji' });
-    expect(button.parentElement).toBe(toggle.parentElement);
+    // At the end of the tools row, right before Formatting.
+    expect(button.closest('[data-plugin-actions]')!.parentElement!.nextElementSibling).toContainElement(toggle);
     expect(follows(button, toggle)).toBe(true);
     expect(button.className).not.toContain('md:hidden');
     // Pressing it keeps the text's selection.
@@ -494,23 +398,26 @@ describe('composer-header-actions', () => {
     const bar = head();
     expect(bar.classList.contains('@container/composer-head')).toBe(true);
     const button = within(bar).getByRole('button', { name: 'Assign a case' });
-    // An icon, the label as tooltip; shown while the bar is wide enough.
+    // An icon, the label as tooltip.
     expect(button.textContent).toBe('');
-    expect(button.closest('[data-plugin-actions]')!.className).toContain('@[34rem]/composer-head:inline-flex');
     expect(follows(button, screen.getByTestId('composer-close'))).toBe(true);
     await act(async () => { fireEvent.click(button); });
     expect(dispatch).toHaveBeenCalledWith('akte', 'composer-header-actions', 'case', { composerId: expect.any(String) });
   });
 
-  it('puts them behind one button that opens a menu where the bar is narrow', async () => {
-    act(() => setPluginActions('akte', 'Akte', 'composer-header-actions', [{ id: 'case', label: 'Assign a case', icon: 'folder' }, { id: 'print', label: 'Print the case', icon: 'printer' }]));
-    render(<EmailComposer initialData={DRAFT} onClose={vi.fn()} />);
-    const more = head().querySelector('[data-plugin-actions-overflow]') as HTMLElement;
-    expect(more.className).toContain('@[34rem]/composer-head:hidden');
-    fireEvent.click(within(more).getByRole('button', { name: 'more_actions' }));
-    const entry = screen.getByRole('menuitem', { name: 'Print the case' });
-    await act(async () => { fireEvent.click(entry); });
-    expect(dispatch).toHaveBeenCalledWith('akte', 'composer-header-actions', 'print', { composerId: expect.any(String) });
+  it("lists those that don't fit at the end of the Options menu, with no second button", async () => {
+    const restore = foldRoom('composer-header-actions', 40);
+    try {
+      act(() => setPluginActions('akte', 'Akte', 'composer-header-actions', [{ id: 'case', label: 'Assign a case', icon: 'folder' }, { id: 'print', label: 'Print the case', icon: 'printer' }]));
+      render(<EmailComposer initialData={DRAFT} onClose={vi.fn()} />);
+      expect(head().querySelector('[data-plugin-actions-overflow], [data-plugin-fold-more]')).toBeNull();
+      expect(shown(within(head()).getByRole('button', { name: 'Assign a case' }))).toBe(true);
+      fireEvent.click(screen.getByTestId('composer-options-menu'));
+      expect(screen.queryByRole('menuitem', { name: 'Assign a case' })).toBeNull();
+      const entry = screen.getByRole('menuitem', { name: 'Print the case' });
+      await act(async () => { fireEvent.click(entry); });
+      expect(dispatch).toHaveBeenCalledWith('akte', 'composer-header-actions', 'print', { composerId: expect.any(String) });
+    } finally { restore(); }
   });
 
   it('hands the same composer id as the tools row', async () => {
@@ -624,19 +531,20 @@ describe('composer-selection-menu', () => {
   });
 });
 
-describe('composer-sidebar and composer-sidebar-right', () => {
-  function stubWidth(width: number) {
-    class FixedWidthObserver {
-      constructor(private cb: ResizeObserverCallback) {}
-      observe(el: Element) {
-        if ((el as HTMLElement).dataset.testid !== 'email-composer') return;
-        this.cb([{ target: el, contentRect: { width, height: 700 } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
-      }
-      unobserve() {}
-      disconnect() {}
+function stubWidth(width: number) {
+  class FixedWidthObserver {
+    constructor(private cb: ResizeObserverCallback) {}
+    observe(el: Element) {
+      if ((el as HTMLElement).dataset.testid !== 'email-composer') return;
+      this.cb([{ target: el, contentRect: { width, height: 700 } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
     }
-    vi.stubGlobal('ResizeObserver', FixedWidthObserver);
+    unobserve() {}
+    disconnect() {}
   }
+  vi.stubGlobal('ResizeObserver', FixedWidthObserver);
+}
+
+describe('composer-sidebar and composer-sidebar-right', () => {
   const panel = (side: 'left' | 'right') => document.querySelector<HTMLElement>(`[data-composer-sidebar="${side}"]`)!;
 
   afterEach(() => {
@@ -878,18 +786,76 @@ describe('composer-sidebar and composer-sidebar-right', () => {
     expect(panel('right').dataset.composerSidebarMode).toBe('docked');
   });
 
-  it('answer no request on a phone, where the panels are not shown', () => {
-    const width = window.innerWidth;
-    window.innerWidth = 390;
+  it('open a plugin\'s panel over the whole screen on a phone, on request and from Options', () => {
+    useUIStore.setState({ isMobile: true, isCompact: false });
     try {
       stubWidth(390);
-      offerSlots('p1', ['composer-sidebar-right']);
+      offerSlots('p1', ['composer-sidebar-right'], { fill: ['composer-sidebar-right'] });
       render(<EmailComposer initialData={DRAFT} onClose={vi.fn()} />);
-      let open: boolean | null = true;
+      // No panel beside the composer and no Show button in its header.
+      expect(document.querySelector('[data-composer-sidebar]')).toBeNull();
+      expect(document.querySelector('[data-composer-panel-toggle]')).toBeNull();
+
+      let open: boolean | null = null;
       act(() => { open = requestPanel('p1', 'composer-sidebar-right', 'open', undefined); });
-      expect(open).toBeNull();
+      expect(open).toBe(true);
+      const view = document.querySelector<HTMLElement>('[data-plugin-phone-view="p1"]')!;
+      expect(view).toHaveAttribute('data-plugin-phone-view-slot', 'composer-sidebar-right');
+      const frame = within(view).getByTestId('slot-composer-sidebar-right');
+      expect(frame.dataset.fill).toBe('true');
+      const props = slotProps(frame);
+      expect(typeof props.composerId).toBe('string');
+      expect(props.focusRequest).toBe(1);
+
+      act(() => { open = requestPanel('p1', 'composer-sidebar-right', 'toggle', undefined); });
+      expect(open).toBe(false);
+      expect(document.querySelector('[data-plugin-phone-view]')).toBeNull();
+
+      // The composer's Options menu lists it.
+      fireEvent.click(screen.getByTestId('composer-options-menu'));
+      fireEvent.click(screen.getByTestId('composer-panel-entry-right-p1'));
+      expect(document.querySelector('[data-plugin-phone-view="p1"]')).not.toBeNull();
+    } finally {
+      useUIStore.setState({ isMobile: false, isCompact: false });
+    }
+  });
+
+  it('show the panels on a tablet held upright (600 to 767 px), which had none', () => {
+    useUIStore.setState({ isMobile: false, isCompact: true });
+    const width = window.innerWidth;
+    window.innerWidth = 700;
+    try {
+      stubWidth(700);
+      offerSlots('p1', ['composer-sidebar-right']);
+      localStorage.setItem('composerPluginSidebarCollapsed:right', '1');
+      render(<EmailComposer initialData={DRAFT} onClose={vi.fn()} />);
+      const show = document.querySelector<HTMLElement>('[data-composer-panel-toggle="right"]')!;
+      expect(show.classList.contains('hidden')).toBe(false);
+      let open: boolean | null = null;
+      act(() => { open = requestPanel('p1', 'composer-sidebar-right', 'open', undefined); });
+      expect(open).toBe(true);
+      expect(panel('right').classList.contains('hidden')).toBe(false);
+      expect(document.querySelector('[data-plugin-phone-view]')).toBeNull();
     } finally {
       window.innerWidth = width;
+      useUIStore.setState({ isMobile: false, isCompact: false });
+    }
+  });
+
+  it('fold a panel on Escape in its frame and put the focus on its Show button', () => {
+    stubWidth(1400);
+    offerSlots('p1', ['composer-sidebar-right']);
+    render(<EmailComposer initialData={DRAFT} onClose={vi.fn()} />);
+    expect(panel('right').dataset.composerSidebarMode).toBe('docked');
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(cb); return frames.length; });
+    try {
+      act(() => { screen.getByTestId('slot-composer-sidebar-right').dispatchEvent(new CustomEvent(FRAME_ESCAPE_EVENT, { bubbles: true, cancelable: true })); });
+      expect(panel('right').dataset.composerSidebarMode).toBe('folded');
+      act(() => { for (const cb of frames.splice(0)) cb(0); });
+      expect(document.querySelector('[data-composer-panel-toggle="right"]')).toHaveFocus();
+    } finally {
+      raf.mockRestore();
     }
   });
 
@@ -934,18 +900,6 @@ describe('composer-sidebar and composer-sidebar-right', () => {
 // and Close end the whole composer, not the message column in the middle of
 // it. The panel's head (the header above it) has its own Hide button.
 describe('the composer header with a plugin panel open', () => {
-  function stubWidth(width: number) {
-    class FixedWidthObserver {
-      constructor(private cb: ResizeObserverCallback) {}
-      observe(el: Element) {
-        if ((el as HTMLElement).dataset.testid !== 'email-composer') return;
-        this.cb([{ target: el, contentRect: { width, height: 700 } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
-      }
-      unobserve() {}
-      disconnect() {}
-    }
-    vi.stubGlobal('ResizeObserver', FixedWidthObserver);
-  }
   const panel = (side: 'left' | 'right') => document.querySelector<HTMLElement>(`[data-composer-sidebar="${side}"]`)!;
   const header = () => document.querySelector<HTMLElement>('[data-composer-header]')!;
   const head = (side: 'left' | 'right') => document.querySelector<HTMLElement>(`[data-composer-panel-head="${side}"]`);

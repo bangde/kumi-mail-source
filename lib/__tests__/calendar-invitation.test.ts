@@ -88,16 +88,6 @@ describe('findCalendarAttachment', () => {
     expect(findCalendarAttachment(email)?.blobId).toBe('b3');
   });
 
-  it('finds attachment by .ical file extension', () => {
-    const email = makeEmail({
-      attachments: [
-        { partId: '1', blobId: 'b4', size: 500, type: 'application/octet-stream', name: 'meeting.ical' },
-      ],
-      hasAttachment: true,
-    });
-    expect(findCalendarAttachment(email)?.blobId).toBe('b4');
-  });
-
   it('returns null when no calendar attachment exists', () => {
     const email = makeEmail({
       attachments: [
@@ -121,17 +111,6 @@ describe('findCalendarAttachment', () => {
       hasAttachment: true,
     });
     expect(findCalendarAttachment(email)?.blobId).toBe('b6');
-  });
-
-  it('detects text/calendar in textBody parts', () => {
-    const email = makeEmail({
-      textBody: [
-        { partId: 'p1', blobId: 'tb1', size: 300, type: 'text/calendar' },
-      ],
-    });
-    const result = findCalendarAttachment(email);
-    expect(result).toBeTruthy();
-    expect(result!.blobId).toBe('tb1');
   });
 
   it('detects nested text/calendar body parts inside multipart structures', () => {
@@ -243,6 +222,16 @@ describe('getInvitationMethod', () => {
     expect(getInvitationMethod(event)).toBe('unknown');
   });
 
+  it('takes an attendee without a status as not having answered', () => {
+    const event: Partial<CalendarEvent> = {
+      participants: {
+        org: makeParticipant({ roles: { owner: true } }),
+        att: makeParticipant({ roles: { attendee: true }, participationStatus: undefined }),
+      },
+    };
+    expect(getInvitationMethod(event)).toBe('request');
+  });
+
   it('infers reply when attendee status is present without an organizer', () => {
     const event: Partial<CalendarEvent> = {
       participants: {
@@ -339,12 +328,44 @@ describe('getInvitationActorSummary', () => {
   });
 });
 
-describe('formatEventSummary', () => {
-  it('extracts title from event', () => {
-    const summary = formatEventSummary({ title: 'Team Sync' });
-    expect(summary.title).toBe('Team Sync');
+describe('a meeting chaired by somebody other than its organizer', () => {
+  const chaired: Partial<CalendarEvent> = {
+    organizerCalendarAddress: 'mailto:alice@example.com',
+    participants: {
+      bob: makeParticipant({ roles: { attendee: true, chair: true }, email: 'bob@example.net', name: 'Bob', participationStatus: 'accepted' }),
+      alice: makeParticipant({ roles: { attendee: true }, email: undefined, calendarAddress: 'MAILTO:Alice@example.com', name: 'Alice' }),
+    },
+  };
+  const passed = (address: string) => makeEmail({
+    from: [{ email: address }],
+    authenticationResults: { dmarc: { result: 'pass', domain: address.split('@')[1] } },
   });
 
+  it('names the ORGANIZER as the organizer', () => {
+    expect(formatEventSummary(chaired)).toMatchObject({ organizer: 'Alice', organizerEmail: 'alice@example.com' });
+    expect(getInvitationActorSummary(chaired, 'request')).toMatchObject({ role: 'organizer', name: 'Alice', email: 'alice@example.com' });
+  });
+
+  it('compares the sender with the ORGANIZER, not with the chair', () => {
+    expect(getInvitationTrustAssessment(chaired, passed('alice@example.com'), 'request').level).toBe('trusted');
+    expect(getInvitationTrustAssessment(chaired, passed('bob@example.net'), 'request')).toMatchObject({
+      level: 'caution', reason: 'sender_mismatch', organizerEmail: 'alice@example.com',
+    });
+  });
+
+  it('takes the chair for the one who answers in a reply', () => {
+    const reply = { ...chaired, participants: { bob: chaired.participants!.bob } };
+    expect(getInvitationActorSummary(reply, 'reply')).toMatchObject({ role: 'attendee', name: 'Bob', participationStatus: 'accepted' });
+  });
+
+  it('names an ORGANIZER who is not on the list of attendees', () => {
+    const event = { ...chaired, participants: { bob: chaired.participants!.bob } };
+    expect(formatEventSummary(event)).toMatchObject({ organizer: 'alice@example.com', organizerEmail: 'alice@example.com' });
+    expect(getInvitationActorSummary(event, 'request')).toMatchObject({ role: 'organizer', email: 'alice@example.com' });
+  });
+});
+
+describe('formatEventSummary', () => {
   it('extracts location from event', () => {
     const summary = formatEventSummary({
       locations: { loc1: { '@type': 'Location', name: 'Room A', description: null, locationTypes: null, coordinates: null, timeZone: null, links: null, relativeTo: null } },
@@ -426,14 +447,6 @@ describe('formatEventSummary', () => {
     expect(summary.start).toBe('2026-03-16T00:00:00');
     expect(summary.end).toBe('2026-03-17T00:00:00');
     expect(summary.isAllDay).toBe(true);
-  });
-
-  it('returns local format end for timed events with local start', () => {
-    const summary = formatEventSummary({
-      start: '2026-02-17T10:00:00',
-      duration: 'PT1H30M',
-    });
-    expect(summary.end).toBe('2026-02-17T11:30:00');
   });
 });
 

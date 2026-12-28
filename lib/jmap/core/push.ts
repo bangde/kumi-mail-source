@@ -4,17 +4,13 @@ import { batched } from './request-limits';
 import { DEFAULT_PUSH_STREAM_BUDGET, type PushStreamHolder } from './push-budget';
 import { RateLimitError } from './errors';
 import { SessionConnection } from './session';
-import type { AccountStates, JmapMethodResponse, StateChange } from './protocol';
+import type { JmapMethodResponse, StateChange } from './protocol';
 
 export abstract class PushConnection extends SessionConnection {
-  protected eventSource: EventSource | null = null;
-
   protected stateChangeCallback: ((change: StateChange) => void) | null = null;
 
-  protected lastStates: AccountStates = {};
-
   /** Whether the SSE stream delivered an event or a ping within the last SSE_LIVE_WINDOW. */
-  protected isPushStreamLive(): boolean {
+  public isPushStreamLive(): boolean {
     return this.sseAbortController !== null
       && this.lastSSEActivity > 0
       && Date.now() - this.lastSSEActivity <= PushConnection.SSE_LIVE_WINDOW;
@@ -74,14 +70,15 @@ export abstract class PushConnection extends SessionConnection {
   // live stream and may be promoted into one when a slot frees up.
   protected sseWanted = false;
 
-  /** Number of SSE streams currently held open by clients in this tab. */
-  static activeSSEStreamCount(): number {
-    return DEFAULT_PUSH_STREAM_BUDGET.active;
-  }
-
   /** Whether this client holds one of the tab's SSE slots (vs. slow-polling). */
   hasSSEStream(): boolean {
     return this.pushBudget.holds(this.pushHolder);
+  }
+
+  /** Last known collection state token (from SSE push, state poll, or passive response tracking). */
+  public getKnownState(type: string, accountId?: string): string | undefined {
+    const target = accountId || this.accountId;
+    return target ? this.pollingStates[`${target}:${type}`] : undefined;
   }
 
   protected static readonly STATE_TYPE_MAP: Record<string, string> = {
@@ -91,6 +88,56 @@ export abstract class PushConnection extends SessionConnection {
     'CalendarEvent/get': 'CalendarEvent',
     'SieveScript/get': 'SieveScript',
   };
+
+  protected static readonly PASSIVE_STATE_TYPE_MAP: Record<string, string> = {
+    'Mailbox/get': 'Mailbox',
+    'Mailbox/set': 'Mailbox',
+    'Mailbox/changes': 'Mailbox',
+    'Email/get': 'Email',
+    'Email/set': 'Email',
+    'Email/changes': 'Email',
+    'Thread/get': 'Thread',
+    'Thread/changes': 'Thread',
+    'Calendar/get': 'Calendar',
+    'Calendar/set': 'Calendar',
+    'Calendar/changes': 'Calendar',
+    'CalendarEvent/get': 'CalendarEvent',
+    'CalendarEvent/set': 'CalendarEvent',
+    'CalendarEvent/changes': 'CalendarEvent',
+    'SieveScript/get': 'SieveScript',
+    'SieveScript/set': 'SieveScript',
+    'EmailSubmission/get': 'EmailSubmission',
+    'EmailSubmission/set': 'EmailSubmission',
+    'EmailSubmission/changes': 'EmailSubmission',
+  };
+
+  /** True once connectSSE has established at least one stream in this push session. */
+  protected sseHasConnected = false;
+
+  /**
+   * Passively captures collection state tokens returned by ordinary JMAP
+   * requests so initial SSE connect can skip a duplicate state-poll round trip
+   * and cached views can check whether Email state moved on SSE.
+   */
+  protected recordStatesFromResponses(methodResponses: JmapMethodResponse[]): void {
+    for (const [method, result] of methodResponses) {
+      const stateKey = PushConnection.PASSIVE_STATE_TYPE_MAP[method];
+      if (!stateKey || !result || typeof result !== 'object') continue;
+      const r = result as { accountId?: unknown; state?: unknown; newState?: unknown };
+      const state = typeof r.newState === 'string' && r.newState
+        ? r.newState
+        : typeof r.state === 'string' && r.state
+          ? r.state
+          : undefined;
+      if (!state) continue;
+      const accountId = typeof r.accountId === 'string' && r.accountId ? r.accountId : this.accountId;
+      if (accountId) this.pollingStates[`${accountId}:${stateKey}`] = state;
+      // The poll keeps the scripts' state under the mail account, wherever they are (resolvePolledState).
+      if (this.accountId && stateKey === 'SieveScript' && accountId === this.getSieveAccountId()) {
+        this.pollingStates[`${this.accountId}:${stateKey}`] = state;
+      }
+    }
+  }
 
   protected static readonly POLLING_INTERVAL = 3_000;
 
@@ -228,11 +275,20 @@ export abstract class PushConnection extends SessionConnection {
         this.pollingInterval = null;
       }
       this.readSSEStream(response.body, controller);
-      // A reopened stream does not replay missed events. Reuse the guarded,
-      // bounded state poll once per successful connection, without awaiting it.
-      // The first connection of a push session has no baseline yet, so this
-      // only primes it; later reconnects report what changed in between.
-      void this.checkForStateChanges();
+      // A reopened stream does not replay missed events, so check what moved
+      // while disconnected. On the very first connect of a session, skip the
+      // catch-up poll when passive response tracking already recorded the
+      // primary Mailbox and Email baselines from the startup fetch.
+      const hadFirstConnect = this.sseHasConnected;
+      this.sseHasConnected = true;
+      const hasPrimaryBaseline = Boolean(
+        this.accountId
+        && (this.pollingStates[`${this.accountId}:Mailbox`] !== undefined
+          || this.pollingStates[`${this.accountId}:Email`] !== undefined),
+      );
+      if (hadFirstConnect || !hasPrimaryBaseline) {
+        void this.checkForStateChanges();
+      }
     }).catch((error) => {
       // Intentional close, not a failure - no polling fallback.
       if (controller.signal.aborted) return;
@@ -314,13 +370,14 @@ export abstract class PushConnection extends SessionConnection {
     if (eventType === 'state' && dataLines.length > 0) {
       try {
         const change = JSON.parse(dataLines.join('\n')) as StateChange;
-        const changed: Record<string, Record<string, string>> = {};
+        // Keyed by the server's account ids and type names, so without a prototype.
+        const changed: Record<string, Record<string, string>> = Object.create(null);
         for (const [accountId, states] of Object.entries(change.changed)) {
           for (const [type, state] of Object.entries(states)) {
-            if (!state) continue;
+            if (typeof state !== 'string' || !state) continue;
             const key = `${accountId}:${type}`;
             if (this.reportedStates[key] === state) continue;
-            (changed[accountId] ??= {})[type] = state;
+            (changed[accountId] ??= Object.create(null) as Record<string, string>)[type] = state;
             this.pollingStates[key] = state;
             this.reportedStates[key] = state;
           }
@@ -347,7 +404,10 @@ export abstract class PushConnection extends SessionConnection {
     const delay = this.isRateLimited()
       ? Math.max(this.rateLimitedUntil - Date.now(), PushConnection.SSE_RECONNECT_DELAY)
       : PushConnection.SSE_RECONNECT_DELAY;
+    if (this.sseReconnectTimeout) clearTimeout(this.sseReconnectTimeout);
     this.sseReconnectTimeout = setTimeout(() => {
+      this.sseReconnectTimeout = null;
+      if (this.intentionallyDisconnected || !this.sseWanted) return;
       if (this.isRateLimited()) {
         this.scheduleSSEReconnect();
         return;
@@ -404,13 +464,21 @@ export abstract class PushConnection extends SessionConnection {
       );
     }
 
-    if (this.supportsCalendars()) {
+    // Shared calendars live in other accounts, which SSE never reports either,
+    // so every account with calendars is polled, tagged like mail (#2209).
+    const calendarAccountIds = new Set<string>();
+    if (this.supportsCalendars()) calendarAccountIds.add(this.getCalendarsAccountId());
+    for (const acctId of this.pollAccountIds()) {
+      if (this.supportsCalendars(acctId)) calendarAccountIds.add(acctId);
+    }
+    if (calendarAccountIds.size > 0) {
       using.push('urn:ietf:params:jmap:calendars');
-      const calAccountId = this.getCalendarsAccountId();
-      methodCalls.push(
-        call('Calendar/get', { accountId: calAccountId, ids: null, properties: ['id'] }, 'c'),
-        call('CalendarEvent/get', { accountId: calAccountId, ids: [], properties: ['id'] }, 'd'),
-      );
+      for (const acctId of calendarAccountIds) {
+        methodCalls.push(
+          call('Calendar/get', { accountId: acctId, ids: null, properties: ['id'] }, `cal:${acctId}`),
+          call('CalendarEvent/get', { accountId: acctId, ids: [], properties: ['id'] }, `cev:${acctId}`),
+        );
+      }
     }
 
     if (this.supportsSieve()) {
@@ -428,6 +496,8 @@ export abstract class PushConnection extends SessionConnection {
     if (typeof callId === 'string') {
       if (callId.startsWith('mbx:')) return { accountId: callId.slice(4), stateKey: 'Mailbox' };
       if (callId.startsWith('eml:')) return { accountId: callId.slice(4), stateKey: 'Email' };
+      if (callId.startsWith('cal:')) return { accountId: callId.slice(4), stateKey: 'Calendar' };
+      if (callId.startsWith('cev:')) return { accountId: callId.slice(4), stateKey: 'CalendarEvent' };
     }
     const stateKey = PushConnection.STATE_TYPE_MAP[method];
     return stateKey ? { accountId: this.accountId, stateKey } : null;
@@ -499,7 +569,7 @@ export abstract class PushConnection extends SessionConnection {
       // (secondary) account is reported under its own accountId — which
       // handleStateChange treats as "some mailbox changed" and refetches the
       // full (own + delegated) mailbox list from.
-      const changedByAccount: Record<string, Record<string, string>> = {};
+      const changedByAccount: Record<string, Record<string, string>> = Object.create(null);
 
       const responses = await this.fetchPolledStateResponses();
       // Push was closed or replaced while this request was in flight.
@@ -554,15 +624,12 @@ export abstract class PushConnection extends SessionConnection {
       clearTimeout(this.sseReconnectTimeout);
       this.sseReconnectTimeout = null;
     }
-    if (this.eventSource) {
-      this.eventSource.close();
-      this.eventSource = null;
-    }
     this.stopSSEPingMonitor();
     this.cleanupBrowserEventListeners();
     this.stateChangeCallback = null;
     this.pollingStates = {};
     this.reportedStates = {};
+    this.sseHasConnected = false;
   }
 
   protected startSSEPingMonitor(): void {
@@ -587,6 +654,8 @@ export abstract class PushConnection extends SessionConnection {
     }
   }
 
+  protected stopWatchingConnections: (() => void) | null = null;
+
   /**
    * Drop and rebuild an SSE stream that has gone quiet past the ping deadline.
    *
@@ -598,8 +667,6 @@ export abstract class PushConnection extends SessionConnection {
    * Checking on the way back in makes the recovery immediate rather than
    * leaving the app on a socket that will never deliver another byte.
    */
-  protected stopWatchingConnections: (() => void) | null = null;
-
   protected recycleStaleSSE(): void {
     if (this.intentionallyDisconnected) return;
     if (!this.sseAbortController) return;
@@ -662,10 +729,12 @@ export abstract class PushConnection extends SessionConnection {
     const stateChangeCallback = this.stateChangeCallback;
     const pollingStates = this.pollingStates;
     const reportedStates = this.reportedStates;
+    const sseHasConnected = this.sseHasConnected;
     this.closePushNotifications();
     this.stateChangeCallback = stateChangeCallback;
     this.pollingStates = { ...pollingStates };
     this.reportedStates = { ...reportedStates };
+    this.sseHasConnected = sseHasConnected;
 
     // Schedule clearing the rate-limit flag and notifying listeners.
     this.rateLimitTimeout = setTimeout(() => {
@@ -681,13 +750,5 @@ export abstract class PushConnection extends SessionConnection {
 
   onStateChange(callback: (change: StateChange) => void): void {
     this.stateChangeCallback = callback;
-  }
-
-  getLastStates(): AccountStates {
-    return { ...this.lastStates };
-  }
-
-  setLastStates(states: AccountStates): void {
-    this.lastStates = { ...states };
   }
 }

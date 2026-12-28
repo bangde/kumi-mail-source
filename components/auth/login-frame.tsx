@@ -12,8 +12,9 @@ export interface LoginFrameProps {
   footerNarrowOnly?: boolean;
   /** The demo card is a little wider. */
   size?: "default" | "wide";
-  className?: string;
   cardClassName?: string;
+  /** Kumi Mail's own card (KUMI_CHANGES.md). */
+  className?: string;
 }
 
 /**
@@ -22,7 +23,7 @@ export interface LoginFrameProps {
  * so the page and its loading skeleton (components/boot-skeleton/
  * login-skeleton.tsx) share this and come out the same on the first paint.
  */
-export function LoginFrame({ children, before, footer, footerNarrowOnly, size = "default", className, cardClassName }: LoginFrameProps) {
+export function LoginFrame({ children, before, footer, footerNarrowOnly, size = "default", cardClassName, className }: LoginFrameProps) {
   return (
     <div className={cn("login-frame", className)}>
       <div aria-hidden="true" className="login-backdrop" />

@@ -1,3 +1,4 @@
+import { rememberSharedDefault, writableCollection } from '@/stores/collection-defaults';
 import type { IJMAPClient } from '@/lib/jmap/client-interface';
 import type { Calendar, CalendarEvent } from '@/lib/jmap/types';
 import { debug } from '@/lib/debug';
@@ -8,7 +9,7 @@ import type { TaskCalendarKind, CalendarStoreSet, CalendarStore } from '@/stores
 import { resolveAccountClient, stripLocalAccountPrefix } from '@/lib/cross-account-ids';
 import { resolveCalendar, prefixCalendarsWithLocalAccount } from '@/stores/calendar/routing';
 import { subscriptionOwner, taskKindKey } from '@/stores/calendar/calendar-kinds';
-import { planEventRemoval } from '@/stores/calendar/event-removal';
+import { CalendarPartlyClearedError, planEventRemoval } from '@/stores/calendar/event-removal';
 
 /**
  * A new calendar without a sortOrder gets 0 and, once the user has reordered
@@ -100,7 +101,18 @@ export function createCalendarsSlice(set: CalendarStoreSet, get: () => CalendarS
       try {
         const { cal, realId, targetAccountId, client: owner } = resolveCalendar(client, get().calendars, calendarId);
         client = owner;
+        if (cal && (!writableCollection(cal) || cal.isCompany || cal.isTasksOnly || get().isSubscriptionCalendar(cal.id))) {
+          throw new Error('Failed to set default calendar');
+        }
+        if (cal?.isShared) {
+          rememberSharedDefault('calendar', cal);
+          return;
+        }
         await client.setDefaultCalendar(realId, targetAccountId);
+        if (cal) {
+          rememberSharedDefault('calendar', cal);
+          get().rememberEventCalendar(cal);
+        }
         set((state) => ({
           calendars: state.calendars.map(c => {
             if (c.id === calendarId) return { ...c, isDefault: true };
@@ -166,7 +178,7 @@ export function createCalendarsSlice(set: CalendarStoreSet, get: () => CalendarS
           ? (components.includes('VEVENT') ? 'both' : 'tasks')
           : null;
         let created: Calendar = kind
-          ? { ...made, takesTasks: true, ...(kind === 'tasks' ? { isTasksOnly: true } : {}) }
+          ? { ...made, takesTasks: true, ...(kind === 'tasks' ? { isTasksOnly: true, refusesEvents: true } : {}) }
           : made;
         if (sharedAccountId) {
           // As getAllCalendars() lists it: under its account, and with an id
@@ -221,6 +233,8 @@ export function createCalendarsSlice(set: CalendarStoreSet, get: () => CalendarS
 
     clearCalendarEvents: async (client, calendarId) => {
       set({ error: null });
+      // Raw ids of what is gone from the calendar, for a failure part way.
+      const removed = new Set<string>();
       try {
         const { realId: realCalId, targetAccountId, client: owner } = resolveCalendar(client, get().calendars, calendarId);
         client = owner;
@@ -241,7 +255,9 @@ export function createCalendarsSlice(set: CalendarStoreSet, get: () => CalendarS
           if (idsToDelete.length > 0) {
             // Rejects on a method-level error or when nothing could be
             // destroyed; partial refusals are reported once below. (#434)
-            const { destroyed, notDestroyed } = await client.batchDeleteCalendarEvents(idsToDelete, targetAccountId);
+            const { destroyed, notDestroyed, failure } = await client.batchDeleteCalendarEvents(idsToDelete, targetAccountId);
+            for (const id of destroyed) removed.add(id);
+            if (failure) throw failure;
             removedThisPass += destroyed.length;
             const firstRefusal = Object.values(notDestroyed)[0];
             if (firstRefusal && !firstRefusalMessage) {
@@ -251,6 +267,7 @@ export function createCalendarsSlice(set: CalendarStoreSet, get: () => CalendarS
           for (const { id, calendarIds } of eventsToUnlink) {
             try {
               await client.updateCalendarEvent(id, { calendarIds } as Partial<CalendarEvent>, undefined, targetAccountId);
+              removed.add(id);
               removedThisPass++;
             } catch (err) {
               debug.warn('calendar', 'Failed to unlink event from cleared calendar:', err);
@@ -279,7 +296,15 @@ export function createCalendarsSlice(set: CalendarStoreSet, get: () => CalendarS
         return totalRemoved;
       } catch (error) {
         debug.error('Failed to clear calendar events:', error);
-        set({ error: error instanceof Error ? error.message : 'Failed to clear calendar events' });
+        const message = error instanceof Error ? error.message : 'Failed to clear calendar events';
+        set((state) => ({
+          error: message,
+          ...(removed.size > 0 && {
+            events: state.events.filter((e) => !e.calendarIds?.[calendarId]
+              || !(removed.has(e.originalId ?? e.id) || (e.baseEventId && removed.has(e.baseEventId)))),
+          }),
+        }));
+        if (removed.size > 0) throw new CalendarPartlyClearedError(message, removed.size);
         throw error;
       }
     },

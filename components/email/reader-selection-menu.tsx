@@ -9,16 +9,25 @@
 //
 // The menu replaces the browser's own for a gated link or plugin entries.
 // Copy is kept, since the menu replaces the one that had it.
+//
+// On a touch screen a long press selects text and brings up the system's own
+// selection bar, and iOS sends no contextmenu at all. There, once a selection
+// has settled and plugins have entries for it, a button at the bottom of the
+// screen (clear of the system bar, which stands at the selection) opens the
+// same menu.
 
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { noteReaderSelection } from "@/lib/plugin-sandbox/app-context";
 import { useTranslations } from "next-intl";
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu";
 import { PluginActions, usePluginActions } from "@/components/plugins/plugin-actions";
 import { useContextMenu } from "@/hooks/use-context-menu";
-import { Copy, ExternalLink } from "@/components/icons";
+import { Copy, ExternalLink, Puzzle } from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import { uiHooks } from "@/lib/plugin-hooks";
 import { copyWithToast } from "@/lib/clipboard";
 import { HELD_LINKS, frameWebAddress } from "@/lib/email-frame-links";
+import { createListeners } from "@/lib/listeners";
 
 export const READER_SELECTION_SURFACE = "reader-selection-menu";
 /** How long after the last change the selection goes to plugins. */
@@ -69,10 +78,10 @@ export interface BodySelectionWatch {
   onSelection?: (text: string) => void;
   /** A right-click on selected text. Return true when a menu was opened (the browser's is then suppressed). */
   onContextMenu?: (point: Point, text: string, link?: ReaderSelectionTarget["link"]) => boolean;
-  delayMs?: number;
 }
 
 function announce(text: string, emailId: string | undefined): void {
+  noteReaderSelection(text, emailId);
   if (!text || uiHooks.onTextSelectionChange.size === 0) return;
   void uiHooks.onTextSelectionChange.emit({ text, source: "email-body", emailId });
 }
@@ -82,7 +91,6 @@ function announce(text: string, emailId: string | undefined): void {
  * watching; the listeners also die with the document.
  */
 export function watchBodySelection(doc: Document, frame: HTMLIFrameElement | null, opts: BodySelectionWatch): () => void {
-  const delay = opts.delayMs ?? BODY_SELECTION_DELAY_MS;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let last = "";
   const read = () => doc.getSelection()?.toString() ?? "";
@@ -93,10 +101,13 @@ export function watchBodySelection(doc: Document, frame: HTMLIFrameElement | nul
     last = text;
     opts.onSelection?.(text);
     announce(text, opts.emailId);
+    if (opts.onContextMenu && isTouchScreen()) {
+      noteTouchSelection(text.trim() ? { text, emailId: opts.emailId, point: bodyMenuPoint({ clientX: 0, clientY: 0 }, doc, frame) } : null);
+    }
   };
   const onSelectionChange = () => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(publish, delay);
+    timer = setTimeout(publish, BODY_SELECTION_DELAY_MS);
   };
   const onContextMenu = (e: MouseEvent) => {
     if (!opts.onContextMenu) return;
@@ -128,8 +139,7 @@ export function selectedTextIn(el: Element): string {
 }
 
 /** Watch a plain-text body that sits in the page itself (no iframe). */
-export function watchElementSelection(el: HTMLElement, opts: Pick<BodySelectionWatch, "emailId" | "onSelection" | "delayMs">): () => void {
-  const delay = opts.delayMs ?? BODY_SELECTION_DELAY_MS;
+export function watchElementSelection(el: HTMLElement, opts: Pick<BodySelectionWatch, "emailId" | "onSelection">): () => void {
   const doc = el.ownerDocument;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let last = "";
@@ -140,10 +150,13 @@ export function watchElementSelection(el: HTMLElement, opts: Pick<BodySelectionW
     last = text;
     opts.onSelection?.(text);
     // The page-wide listener (PluginAppEvents) tells plugins about this one.
+    if (isTouchScreen()) {
+      noteTouchSelection(text.trim() ? { text, emailId: opts.emailId, point: bodyMenuPoint({ clientX: 0, clientY: 0 }, doc, null) } : null);
+    }
   };
   const onSelectionChange = () => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(publish, delay);
+    timer = setTimeout(publish, BODY_SELECTION_DELAY_MS);
   };
   doc.addEventListener("selectionchange", onSelectionChange);
   return () => {
@@ -189,13 +202,22 @@ export function ReaderSelectionMenu({ menu }: { menu: ReturnType<typeof useReade
   const t = useTranslations("email_viewer");
   const tLink = useTranslations("deep_link");
   const tFiles = useTranslations("files");
+  const tCopy = useTranslations("contacts.detail");
   const { contextMenu, closeContextMenu, menuRef } = menu;
-  if (!contextMenu.isOpen) return null;
+  const touch = useTouchSelection();
+  const latest = useIsLatestSelectionMenu(!!touch && menu.enabled);
+  if (!contextMenu.isOpen) {
+    if (!touch || !menu.enabled || !latest) return null;
+    return <TouchSelectionButton onOpen={(point) => {
+      noteTouchSelection(null);
+      menu.open(point, { emailId: touch.emailId, text: touch.text });
+    }} />;
+  }
   const target = contextMenu.data;
   const link = target?.link;
   const copy = () => {
     closeContextMenu();
-    void navigator.clipboard?.writeText(target?.text ?? "").catch(() => {});
+    void copyWithToast(target?.text ?? "", { copied: tCopy("copied"), failed: tCopy("copy_failed") });
   };
   return (
     <ContextMenu ref={menuRef} isOpen={contextMenu.isOpen} position={contextMenu.position} onClose={closeContextMenu}>
@@ -220,5 +242,84 @@ export function ReaderSelectionMenu({ menu }: { menu: ReturnType<typeof useReade
         />
       </>}
     </ContextMenu>
+  );
+}
+
+// ─── Touch screens: a button for the menu ─────────────────────────
+
+/** A touch screen, where a long press selects text instead of opening a menu. */
+export function isTouchScreen(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+}
+
+interface TouchSelection { text: string; emailId: string | undefined; point: Point }
+
+let touchSelection: TouchSelection | null = null;
+const touchListeners = createListeners();
+
+/** The selection a touch screen's button opens the menu for; null when it is gone. */
+export function noteTouchSelection(next: TouchSelection | null): void {
+  if (touchSelection === next || (!touchSelection && !next)) return;
+  touchSelection = next;
+  touchListeners.notify();
+}
+
+function useTouchSelection(): TouchSelection | null {
+  return useSyncExternalStore(touchListeners.subscribe, () => touchSelection, () => null);
+}
+
+// Only the reader mounted last draws the button (one is on screen at a time).
+let menuSeq = 0;
+const mountedMenus: number[] = [];
+const mountListeners = createListeners();
+
+/**
+ * Whether this reader is the one mounted last. Read only while there is a
+ * touch selection (`active`): otherwise the answer is always false and the
+ * reader's mount costs no second commit.
+ */
+function useIsLatestSelectionMenu(active: boolean): boolean {
+  const [id] = useState(() => ++menuSeq);
+  useEffect(() => {
+    mountedMenus.push(id);
+    mountListeners.notify();
+    return () => {
+      mountedMenus.splice(mountedMenus.indexOf(id), 1);
+      // A reader that goes takes its selection along.
+      noteTouchSelection(null);
+      mountListeners.notify();
+    };
+  }, [id]);
+  const latestId = useSyncExternalStore(
+    mountListeners.subscribe,
+    () => (active ? mountedMenus[mountedMenus.length - 1] ?? 0 : 0),
+    () => 0,
+  );
+  return active && latestId === id;
+}
+
+function TouchSelectionButton({ onOpen }: { onOpen: (point: Point) => void }) {
+  const t = useTranslations("plugin_views");
+  return (
+    <div
+      className="pointer-events-none fixed inset-x-0 z-50 flex justify-center bottom-[calc(var(--bottom-controls-height,3.75rem)+0.75rem+env(safe-area-inset-bottom))]"
+      data-reader-selection-touch=""
+    >
+      <Button
+        type="button"
+        variant="outline"
+        size="lg"
+        className="pointer-events-auto gap-2 bg-background px-4"
+        // The selection stays: a press on a button doesn't take it away.
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          onOpen({ x: r.left, y: r.top });
+        }}
+      >
+        <Puzzle className="h-4 w-4" aria-hidden="true" />
+        {t("selection_actions")}
+      </Button>
+    </div>
   );
 }

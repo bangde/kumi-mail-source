@@ -129,6 +129,9 @@ a.kumi-tab:hover { color: #F8FAFC; background: rgba(248, 250, 252, 0.07); }
 [data-kumi-row] [data-kumi-card="reader"] { margin-inline-start: 14px; }
 /* Reading pane below the list. */
 .desk\:flex-col > [data-kumi-card="reader"] { margin-inline-start: 8px; margin-top: 14px; }
+[data-kumi-row][data-mail-layout="wide"] [data-kumi-card="reader"] { margin-inline-start: 8px; margin-top: 14px; }
+/* There the list is as wide as its column: less its margin, or it runs into the page's edge. */
+[data-kumi-row]:is([data-mail-layout="wide"], [data-mail-layout="horizontal"]) [data-kumi-card="list"]:not([inert]) { width: calc(100% - 8px); }
 /* Folded away, the list leaves no empty frame. */
 [data-kumi-card="list"][inert] { margin: 0; border-width: 0; }
 
@@ -178,3 +181,15 @@ html[lang="th"] [data-kumi-row] [data-folder-nav] [data-section-name] > [title] 
 
 /* A page's own side panel (calendar, contacts, drive, settings) stays apart from the grey around the card. */
 :root:not(.dark) [data-kumi-card="page"] { --color-secondary: #FAFAFC; }
+
+/* ---- The line under the mail page ---- */
+.kumi-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px 20px; flex-shrink: 0;
+  min-height: 34px; padding: 4px 20px 6px; font-size: 12px; line-height: 16px; color: var(--color-muted-foreground);
+}
+.kumi-footer nav { display: flex; flex-wrap: wrap; gap: 2px 18px; }
+.kumi-footer a { border-radius: 4px; text-underline-offset: 2px; }
+.kumi-footer a:hover { color: var(--color-foreground); text-decoration: underline; }
+.kumi-powered { white-space: nowrap; }
+.kumi-powered a { font-weight: 600; }
+[data-kumi-row]:has(+ .kumi-footer), [dir="rtl"] [data-kumi-row]:has(+ .kumi-footer) { padding-bottom: 6px; }

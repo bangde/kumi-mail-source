@@ -37,8 +37,8 @@ export interface MailSearchBarProps {
   handleAdvancedSearch: () => Promise<void>;
   handleAdvancedSearchDebounced: () => void;
   handleClearSearch: () => Promise<void>;
-  handleCreateFolderFromContextMenu: (accountId?: string | undefined) => Promise<void>;
-  handleEmptyFolderFromContextMenu: (mailboxId: string) => Promise<void>;
+  handleCreateFolder: (accountId?: string | undefined) => void;
+  handleEmptyFolder: (mailboxId: string) => Promise<void>;
   handleManualRefresh: () => Promise<void>;
   handleMarkAllFoldersRead: () => Promise<void>;
   handleMarkFolderRead: (mailboxId: string) => Promise<void>;
@@ -78,7 +78,7 @@ export function renderMailSearchBar({
   activeEmails, advancedSearch, advancedSearchDebounceRef, clearSearchFilters, clearSelection, client,
   conversationRole, filterAnchor, folderIsEmptyable, folderMenuEmpty, folderMenuMarkAllRead,
   folderMenuMarkRead, handleAdvancedSearch, handleAdvancedSearchDebounced, handleClearSearch,
-  handleCreateFolderFromContextMenu, handleEmptyFolderFromContextMenu, handleManualRefresh,
+  handleCreateFolder, handleEmptyFolder, handleManualRefresh,
   handleMarkAllFoldersRead, handleMarkFolderRead, handleSearch, handleSelectContactSuggestion,
   isAdvancedSearchOpen, isManualRefreshing, isMobile, isScheduledView, isUnifiedView, mailboxes,
   mobileSearchOpen, kumiShell, kumiTitle, mvShell, renderSearchFolderSelect, runAdvancedSearchNow, saveSearchButtons,
@@ -106,9 +106,9 @@ export function renderMailSearchBar({
             onRefresh={handleManualRefresh}
             isRefreshing={isManualRefreshing}
             onMarkFolderRead={selectedMailbox && selectedFolderHasUnread ? () => handleMarkFolderRead(selectedMailbox) : undefined}
-            onMarkAllFoldersRead={handleMarkAllFoldersRead}
-            onEmptyFolder={selectedMailbox ? () => void handleEmptyFolderFromContextMenu(selectedMailbox) : undefined}
-            onCreateFolder={() => handleCreateFolderFromContextMenu()}
+            onMarkAllFoldersRead={() => void handleMarkAllFoldersRead()}
+            onEmptyFolder={selectedMailbox ? () => void handleEmptyFolder(selectedMailbox) : undefined}
+            onCreateFolder={() => handleCreateFolder()}
             disabled={isScheduledView}
           />
         ) : (
@@ -195,6 +195,8 @@ export function renderMailSearchBar({
             )}
             {/* The folder's actions, as the Mountain View list ⋮ has them. */}
             <MailFolderMenu
+              pluginActions={!isMobile}
+              viewItems={!isMobile}
               disabled={isScheduledView}
               folderRole={conversationRole}
               onRefresh={handleManualRefresh}
@@ -203,10 +205,12 @@ export function renderMailSearchBar({
               onMarkAllFoldersRead={folderMenuMarkAllRead}
               onEmptyFolder={folderIsEmptyable && selectedMailbox ? folderMenuEmpty : undefined}
             />
-            {/* Plugin buttons (top-bar-actions). On phones they sit in
-                the header's overflow menu instead (MobileHeader). */}
+            {/* Plugin buttons (top-bar-actions), in the room the search
+                field leaves above its minimum; those that don't fit are in
+                the ⋮ before them. On phones they sit in the header's
+                overflow menu instead (MobileHeader). */}
             {!isMobile && !kumiShell && (
-              <PluginActions surface="top-bar-actions" context={TOP_BAR_CONTEXT} compact className="flex-shrink-0 flex-nowrap" />
+              <PluginActions surface="top-bar-actions" context={TOP_BAR_CONTEXT} compact fold="shrink" />
             )}
           </div>
         </div>

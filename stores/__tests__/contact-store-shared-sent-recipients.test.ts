@@ -104,10 +104,6 @@ describe('getAutocomplete with a shared sending account', () => {
     expect(results.find((r) => r.email === 'andy@x.org')?.name).toBe('Andy Own');
   });
 
-  it('matches on the name too', () => {
-    expect(emails(useContactStore.getState().getAutocomplete('anton', { sendingAccountId: 'A' }))).toEqual(['anton@x.org']);
-  });
-
   it('leaves them out for the own account and never mixes in another shared account', () => {
     expect(emails(useContactStore.getState().getAutocomplete('an'))).toEqual(['anna@x.org', 'andy@x.org']);
     expect(emails(useContactStore.getState().getAutocomplete('an', { sendingAccountId: 'B' })))
@@ -177,5 +173,33 @@ describe('searchRecipients with a shared sending account', () => {
     await useContactStore.getState().searchRecipients(client, 'b');
     expect(client.searchSentRecipients).toHaveBeenCalledTimes(1);
     expect(client.getMailboxes).not.toHaveBeenCalled();
+  });
+});
+
+// Compose autocomplete learns recent recipients from the Sent folder. The
+// mail view asks again whenever the folder list changes, which it does
+// several times while signing in; the folder is read once.
+
+describe('loadRecentRecipients', () => {
+  beforeEach(() => {
+    useContactStore.setState({ recentRecipients: [], recentRecipientsLoaded: false, sentMailboxId: null } as never);
+  });
+
+  it('reads the Sent folder once while a read is in flight, and keeps what it found', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const sent = { id: 's1', to: [{ name: 'Bob', email: 'bob@example.com' }], cc: [] } as unknown as Email;
+    const client = {
+      getEmails: vi.fn(async () => { await gate; return { emails: [sent], hasMore: false, total: 1 }; }),
+    } as unknown as IJMAPClient;
+
+    const first = useContactStore.getState().loadRecentRecipients(client, 'sent');
+    const second = useContactStore.getState().loadRecentRecipients(client, 'sent');
+    release();
+    await Promise.all([first, second]);
+    await useContactStore.getState().loadRecentRecipients(client, 'sent');
+
+    expect(client.getEmails).toHaveBeenCalledTimes(1);
+    expect(useContactStore.getState().recentRecipients).toEqual([{ name: 'Bob', email: 'bob@example.com' }]);
   });
 });

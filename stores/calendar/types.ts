@@ -1,8 +1,12 @@
 import type { IJMAPClient } from '@/lib/jmap/client-interface';
 import type { Calendar, CalendarEvent, CalendarParticipantIdentity, CalendarRights, CreateCalendarOptions } from '@/lib/jmap/types';
 import type { EventUpdateOptions } from '@/lib/recurrence-scope-edit';
+import type { TeamMember } from '@/lib/team-availability';
 
-export type CalendarViewMode = 'month' | 'week' | 'day' | 'agenda' | 'tasks';
+/** The Team view (#1878) over a week or a month: one view each in the view menu. */
+export type TeamViewMode = 'team-week' | 'team-month';
+
+export type CalendarViewMode = 'month' | 'week' | 'day' | 'agenda' | TeamViewMode | 'tasks';
 
 /** What a calendar was made to hold besides, or instead of, events. */
 export type TaskCalendarKind = 'tasks' | 'both';
@@ -122,13 +126,16 @@ export interface CalendarStore {
    * plugin stopped the import. With `throwIfNoneImported`, rejects with the
    * server's first refusal (its SetError type kept) when none was. With
    * `sendSchedulingMessages`, the server sends the iTIP messages the new
-   * events call for (joining a forwarded invitation sends the REPLY).
+   * events call for (joining a forwarded invitation sends the REPLY). With
+   * `userEmails` (the import dialog), an event whose organizer is someone
+   * else and that does not invite the user is imported as the user's own,
+   * without organizer and participants.
    */
   importEvents: (
     client: IJMAPClient,
     events: Partial<CalendarEvent>[],
     calendarId: string,
-    options?: { throwIfNoneImported?: boolean; sendSchedulingMessages?: boolean },
+    options?: ImportEventsOptions,
   ) => Promise<number | null>;
   updateCalendar: (client: IJMAPClient, calendarId: string, updates: Partial<Calendar>) => Promise<void>;
   /**
@@ -160,6 +167,14 @@ export interface CalendarStore {
    */
   hiddenTaskListIds: string[];
   toggleTaskListVisibility: (calendarId: string) => void;
+  /**
+   * The people on the Team view (#1878), per account (the auth store's
+   * activeAccountId), kept on this device.
+   */
+  teamMembers: Record<string, TeamMember[]>;
+  /** Adds someone to the account's Team view; an address already on it is left alone. */
+  addTeamMember: (account: string, member: TeamMember) => void;
+  removeTeamMember: (account: string, email: string) => void;
   /**
    * The calendar a new event last went into, per local account ('' with one
    * account): new events, quick create and imports preselect it (pim-p2-4).
@@ -193,4 +208,14 @@ export interface CalendarStore {
     deletedSubscriptionIds: unknown,
     opts: { merge: boolean; owner?: string }
   ) => void;
+}
+
+/** Options of a calendar import (CalendarState.importEvents). */
+export interface ImportEventsOptions {
+  throwIfNoneImported?: boolean;
+  sendSchedulingMessages?: boolean;
+  /** The user's calendar addresses; given, a foreign published event is imported as the user's own. */
+  userEmails?: string[];
+  /** Told once, after the import, how many events were refused and the first reason. */
+  onRefused?: (count: number, reason: string) => void;
 }

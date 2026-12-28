@@ -3,7 +3,9 @@ import { configManager } from '@/lib/admin/config-manager';
 import { hasSessionSecret } from '@/lib/auth/session-secret';
 import { isNoThirdPartyTrafficOn, thirdPartyRefusal } from '@/lib/admin/third-party-mode';
 import { decodeRemoteUrl } from '@/lib/remote-content-proxy';
+import { fetchFromDelegate, remoteContentDelegate } from '@/lib/remote-content-delegate';
 import { readBodyCapped } from '@/lib/security/capped-body';
+import { createHeldBodyBudget, HeldBodiesFullError, type HeldBody } from '@/lib/security/held-bodies';
 import { fetchPublicUrl, type PublicFetchResponse } from '@/lib/security/url-guard';
 import { lookupLease, NO_STORE, senderIconAccess } from '@/lib/sender-icon-access';
 
@@ -27,6 +29,10 @@ import { lookupLease, NO_STORE, senderIconAccess } from '@/lib/sender-icon-acces
  *   other site can embed it.
  * - Size and time are capped. On any failure a transparent pixel comes back,
  *   so the message's layout holds.
+ * - With REMOTE_CONTENT_PROXY_URL and a key set, the fetch goes to that
+ *   proxy instead (lib/remote-content-delegate.ts) and the sender sees the
+ *   proxy. The session, the caps and the checks on what comes back apply to
+ *   its answer as to a direct fetch.
  */
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -35,6 +41,12 @@ const MAX_REDIRECTS = 5;
 /** Remote fetches running at once across all callers. */
 const MAX_IN_FLIGHT = 128;
 let inFlight = 0;
+/**
+ * Pictures held in memory while they arrive and go out, counted by what they
+ * weigh. One that doesn't fit stays a transparent pixel until the message is
+ * opened again.
+ */
+const pictureBudget = createHeldBodyBudget(() => ({ bytesPerOwner: 48 * 1024 * 1024, bytesInAll: 96 * 1024 * 1024 }));
 
 const USER_AGENT = 'Mozilla/5.0 (compatible; Bulwark Webmail image proxy)';
 const ACCEPT = 'image/avif,image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8';
@@ -124,25 +136,37 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (inFlight >= MAX_IN_FLIGHT) return placeholder(NO_STORE['Cache-Control']);
   const lease = lookupLease(access.caller, 'remote-content');
   if (!(await lease.take())) return placeholder(NO_STORE['Cache-Control']);
+  // Counted again: others may have started while the lease was taken.
+  if (inFlight >= MAX_IN_FLIGHT) {
+    await lease.release();
+    return placeholder(NO_STORE['Cache-Control']);
+  }
 
   inFlight++;
+  const held: HeldBody | null = pictureBudget.take(access.caller.owners[0]);
+  let sending = false;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetchPicture(url, controller.signal);
+    const delegate = remoteContentDelegate();
+    const res = delegate
+      ? await fetchFromDelegate(delegate, url, { 'User-Agent': USER_AGENT, Accept: ACCEPT }, controller.signal)
+      : await fetchPicture(url, controller.signal);
     if (!res) return placeholder(FAILURE_CACHE);
-    const body = await readBodyCapped(res, MAX_BYTES, controller);
+    const body = await readBodyCapped(res, MAX_BYTES, controller, held ?? undefined);
     if (!body) return placeholder(FAILURE_CACHE);
     const bytes = new Uint8Array(body);
     const type = sniffImageType(bytes);
     if (!type) return placeholder(FAILURE_CACHE);
-    return new NextResponse(bytes, {
+    sending = true;
+    return new NextResponse(held?.respond(bytes) ?? bytes, {
       headers: { ...SAFETY_HEADERS, 'Content-Type': type, 'Cache-Control': PICTURE_CACHE },
     });
-  } catch {
-    return placeholder(FAILURE_CACHE);
+  } catch (error) {
+    return placeholder(error instanceof HeldBodiesFullError ? NO_STORE['Cache-Control'] : FAILURE_CACHE);
   } finally {
     clearTimeout(timer);
+    if (!sending) held?.release();
     inFlight--;
     await lease.release();
   }

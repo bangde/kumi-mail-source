@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, renderHook, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, waitFor as rtlWaitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DragEvent } from 'react';
 import JSZip from 'jszip';
@@ -13,7 +13,9 @@ import { useEmailStore } from '@/stores/email-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useUIStore } from '@/stores/ui-store';
 import { toast } from '@/stores/toast-store';
+import { useConversationDrag } from '../use-email-file-drag';
 import { useEmailDrag } from '../use-email-drag';
+import { HOVER_PREFETCH_MAX_BYTES } from '../use-attachment-drag';
 
 const { startDrag, endDrag } = vi.hoisted(() => ({ startDrag: vi.fn(), endDrag: vi.fn() }));
 vi.mock('@/contexts/drag-drop-context', () => ({
@@ -23,6 +25,10 @@ vi.mock('@/contexts/drag-drop-context', () => ({
 // Synthetic sessions and message bytes only. Do not mock the JMAP client: URL
 // expansion, owner scoping, Basic/Bearer authentication and blob methods are real.
 // DataTransfer is mocked; this does not verify native browser/desktop dragging.
+// The downloads, ZIP builds and drags here finish in a few milliseconds:
+// look for them that often, not every 50 ms.
+const waitFor: typeof rtlWaitFor = (callback, options) => rtlWaitFor(callback, { interval: 5, ...options });
+
 const MAIL = 'urn:ietf:params:jmap:mail';
 const server = 'https://drag.example.test';
 const authA = `Basic ${btoa('a@example.test:synthetic-password')}`;
@@ -409,6 +415,47 @@ describe('message drag blob routing', () => {
     expect(revoke).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(revoke).toHaveBeenCalledWith([...objects.keys()][1]);
+  });
+
+  it('leaves a large message for the drag: crossing its row fetches nothing, a drag starts the fetch', async () => {
+    const email = mail({ size: HOVER_PREFETCH_MAX_BYTES + 1 });
+    const { result } = renderHook(() => useEmailDrag({ email, sourceMailboxId: 'inbox' }));
+    act(() => result.current.dragHandlers.onPointerEnter?.());
+    await act(async () => { await Promise.resolve(); });
+    expect(requests).toEqual([]);
+
+    expect(drag(result.current.dragHandlers).has('DownloadURL')).toBe(false);
+    await waitFor(() => expect(requests).toEqual([{ owner: 'primary-a', blob: 'same-blob', auth: authA }]));
+    await waitFor(() => expect(drag(result.current.dragHandlers).has('DownloadURL')).toBe(true), { container: document.createElement('div') });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('waits for a drag to fetch a large conversation message from its captured account', async () => {
+    const email = mail({ size: HOVER_PREFETCH_MAX_BYTES + 1 });
+    const source = { client: clients.get('login-b')!, clientAccountId: 'login-b', accountId: 'shared-b' };
+    const { result } = renderHook(() => useConversationDrag(email, source, true));
+    act(() => result.current!.onPointerEnter());
+    await act(async () => { await Promise.resolve(); });
+    expect(requests).toEqual([]);
+
+    const setData = vi.fn();
+    const event = { dataTransfer: { setData }, preventDefault: vi.fn() } as unknown as DragEvent<HTMLElement>;
+    act(() => result.current!.onDragStart(event));
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    await waitFor(() => expect(objects.size).toBe(1));
+    act(() => result.current!.onDragStart(event));
+    expect(setData).toHaveBeenCalledExactlyOnceWith('DownloadURL', expect.stringMatching(/^message\/rfc822:Message.eml:blob:/));
+    expect(requests).toEqual([{ owner: 'shared-b', blob: 'same-blob', auth: authB }]);
+  });
+
+  it('leaves a selection that is large together for the drag', async () => {
+    const half = HOVER_PREFETCH_MAX_BYTES / 2 + 1;
+    const emails = [mail({ id: 'one', size: half }), mail({ id: 'two', blobId: 'two-blob', size: half })];
+    useEmailStore.setState({ emails, selectedEmailKeys: new Set(emails.map(emailKeyFor)) });
+    const { result } = renderHook(() => useEmailDrag({ email: emails[0], sourceMailboxId: 'inbox' }));
+    act(() => result.current.dragHandlers.onPointerEnter?.());
+    await act(async () => { await Promise.resolve(); });
+    expect(requests).toEqual([]);
   });
 
   it('keeps a pending cold-drag prefetch across dragend and publishes only on the synchronous retry', async () => {

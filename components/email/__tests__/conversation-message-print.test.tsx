@@ -24,6 +24,12 @@ vi.mock('@/hooks/use-device-policy', async (load) => ({
     noPrint: noExport.noPrint,
   }),
 }));
+// Remote content held back until the server's settings are known, or by them.
+const heldBack = vi.hoisted(() => ({ value: false }));
+vi.mock('@/hooks/use-third-party-mode', async (load) => ({
+  ...await load<typeof import('@/hooks/use-third-party-mode')>(),
+  useRemoteContentHeldBack: () => heldBack.value,
+}));
 vi.mock('@/components/tour/tour-provider', () => ({
   useTour: () => ({ activeTour: null, startTour: vi.fn(), endTour: vi.fn(), registerStep: vi.fn() }),
 }));
@@ -73,7 +79,7 @@ function capturePopup() {
   let written = '';
   const popup = {
     opener: window as Window | null,
-    document: { write: (html: string) => { written += html; }, close: () => {} },
+    document: { write: (html: string) => { written += html; }, close: () => {}, querySelectorAll: () => [] },
     close: vi.fn(),
     focus: vi.fn(),
     print: vi.fn(),
@@ -99,6 +105,7 @@ afterEach(() => {
   noExport.value = false;
   noExport.noPrint = false;
   noExport.exportOnlyFor = null;
+  heldBack.value = false;
   useSettingsStore.setState({ mailViewMode: 'html' });
   act(() => { window.dispatchEvent(new Event('afterprint')); });
   delete (HTMLElement.prototype as unknown as { checkVisibility?: unknown }).checkVisibility;
@@ -124,6 +131,19 @@ describe('printing the whole conversation from Mountain View', () => {
     );
     return { ...view, onMarkConversationEmailRead };
   }
+
+  // The open message being plain text says nothing about the others' pictures.
+  it('keeps the others\' pictures held back when the open message is plain text', async () => {
+    heldBack.value = true;
+    useSettingsStore.setState({ externalContentPolicy: 'allow' });
+    const older = mail(1, 'First body', { htmlBody: [{ partId: '1', type: 'text/html' }] as Email['htmlBody'], textBody: [], bodyValues: { '1': { value: '<p>x</p><img src="https://t.example/p.gif">', isTruncated: false } } });
+    renderConversation(vi.fn().mockResolvedValue([newest(), older]));
+    const { popup, html } = capturePopup();
+    fireEvent.click(screen.getByRole('button', { name: 'print_all' }));
+    await waitFor(() => expect(popup.print).toHaveBeenCalledTimes(1));
+    expect(html()).toContain("img-src data: blob:;");
+    useSettingsStore.setState({ externalContentPolicy: 'ask' });
+  });
 
   it('prints all bodies once in conversation order, including a folded message', async () => {
     const getThreadEmails = vi.fn().mockResolvedValue([newest(), mail(1, 'First body')]);
@@ -237,7 +257,8 @@ describe('viewing the source of one conversation message (#1833)', () => {
   const raw = 'Subject: Offsite agenda 1\r\n\r\nFirst body';
   const fetchBlob = vi.fn(async () => new Blob([raw]));
   const downloadBlob = vi.fn(async () => {});
-  const blobSource = { client: { fetchBlob, downloadBlob } as unknown as IJMAPClient, accountId: 'shared-owner' };
+  const fetchBlobAsObjectUrl = vi.fn(async () => 'blob:one');
+  const blobSource = { client: { fetchBlob, downloadBlob, fetchBlobAsObjectUrl } as unknown as IJMAPClient, accountId: 'shared-owner' };
 
   function renderThread(phone: boolean, first = older()) {
     const open = newest();
@@ -275,25 +296,58 @@ describe('viewing the source of one conversation message (#1833)', () => {
       fireEvent.click(within(card).getByRole('button', { name: 'more_actions' }));
       fireEvent.click(screen.getByText('view_source'));
       expect(await screen.findByTestId('email-source')).toHaveTextContent('First body');
+      // In that message's place alone, with no dialog.
+      expect(card).toContainElement(screen.getByTestId('email-source'));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(fetchBlob).toHaveBeenCalledExactlyOnceWith('b1', 'message.eml', 'message/rfc822', 'shared-owner');
       expect(activeFetch).not.toHaveBeenCalled();
-      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'export_email' }));
+      fireEvent.click(within(card).getByRole('button', { name: 'export_email' }));
       await waitFor(() => expect(downloadBlob).toHaveBeenCalledExactlyOnceWith(
         'b1', expect.stringMatching(/\.eml$/), 'message/rfc822', 'shared-owner', { kind: 'export' },
       ));
-      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByTestId('email-source')).not.toBeInTheDocument();
       expect(card).toBeInTheDocument();
     } finally {
       useAuthStore.setState({ client: oldClient });
     }
   }, 30_000);
 
+  it.each([false, true])('exports only the older message directly from its menu (phone %s)', async (phone) => {
+    const card = renderThread(phone);
+    fireEvent.click(within(card).getByRole('button', { name: 'more_actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'export_email' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledExactlyOnceWith(
+      'b1', expect.stringMatching(/\.eml$/), 'message/rfc822', 'shared-owner', { kind: 'export' },
+    ));
+  });
+
+  it('drags each header as its own eml from the captured account', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Chrome/130');
+    const card = renderThread(false);
+    const olderHeader = card.querySelector<HTMLElement>('[data-mv-conversation-header]')!;
+    const openHeader = document.querySelector<HTMLElement>('[data-mv-open-header]')!;
+    for (const [header, id] of [[olderHeader, 'b1'], [openHeader, 'b2']] as const) {
+      expect(header.draggable).toBe(true);
+      fireEvent.pointerEnter(header);
+      await waitFor(() => expect(fetchBlobAsObjectUrl).toHaveBeenCalledWith(
+        id, expect.stringMatching(/\.eml$/), 'message/rfc822', 'shared-owner',
+      ));
+      const setData = vi.fn();
+      fireEvent.dragStart(header, { dataTransfer: { setData } });
+      expect(setData).toHaveBeenCalledExactlyOnceWith('DownloadURL', expect.stringMatching(/^message\/rfc822:.*\.eml:blob:one$/));
+      fireEvent.dragEnd(header);
+    }
+  });
+
   it.each(['forbidden export', 'missing message blob'] as const)('does not offer source for %s', (condition) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Chrome/130');
     noExport.value = condition === 'forbidden export';
     const card = renderThread(false, condition === 'missing message blob' ? { ...older(), blobId: undefined } : older());
     fireEvent.click(within(card).getByRole('button', { name: 'more_actions' }));
     expect(screen.getByTestId('conversation-message-print')).toBeInTheDocument();
+    expect(card.querySelector('[data-mv-conversation-header]')?.getAttribute('draggable')).not.toBe('true');
+    expect(screen.queryByText('export_email')).toBeNull();
     expect(screen.queryByText('view_source')).not.toBeInTheDocument();
     expect(fetchBlob).not.toHaveBeenCalled();
   });
@@ -360,12 +414,11 @@ describe('deleting one message of a conversation (#2124)', () => {
       <ThreadConversationView thread={{ threadId: 't1', emails, latestEmail: emails[0] } as never}
         emails={emails} onBack={() => {}} blobSource={blobSource} onDeleteMessage={vi.fn()} />,
     );
-    const card = container.querySelector<HTMLElement>('[data-conversation-message="m3"]');
-    const menu = card?.querySelector<HTMLElement>('[data-conversation-message-menu]');
-    if (menu) {
-      fireEvent.click(menu);
-      expect(screen.queryByTestId('conversation-message-delete')).not.toBeInTheDocument();
-    }
-    expect(container.querySelector('[data-conversation-message="m1"]')).not.toBeNull();
+    // A draft opens folded: unfold it to reach its ⋮.
+    fireEvent.click(within(container.querySelector<HTMLElement>('[data-thread-email-id="m3"]')!).getByTestId('conversation-draft-label'));
+    const card = container.querySelector<HTMLElement>('[data-conversation-message="m3"]')!;
+    fireEvent.click(within(card).getByRole('button', { name: 'more_actions' }));
+    expect(screen.getByTestId('conversation-message-print')).toBeInTheDocument();
+    expect(screen.queryByTestId('conversation-message-delete')).not.toBeInTheDocument();
   });
 });

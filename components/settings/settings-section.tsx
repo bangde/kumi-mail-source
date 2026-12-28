@@ -1,10 +1,12 @@
 'use client';
 
+import './settings-search.css';
 import { ReactNode, createContext, isValidElement, useContext, useEffect, useId, useState, useCallback, useMemo, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { OrgLockedNote } from './org-locked-note';
+import { Check } from '@/components/icons';
 import { cn } from '@/lib/cn';
-import { Button, TOUCH_HIT_AREA } from '@/components/ui/button';
+import { TOUCH_HIT_AREA } from '@/components/ui/button';
 import { TermInfo, type GlossaryId } from '@/components/ui/term';
 import { useSettingsStore } from '@/stores/settings-store';
 import { scrollBehavior } from '@/lib/reduced-motion';
@@ -206,9 +208,10 @@ export function scrollToSettingsSection(id: string, root: ParentNode = document)
 }
 
 /**
- * The jump row at the top of a page: one button per section on the page,
- * read from the rendered sections so a page needs nothing beyond giving its
- * SettingsSections an id. Hidden while the page has fewer than two.
+ * The jump row at the top of a page, in Settings and the admin console: the
+ * names of its sections, read from the rendered ones so a page needs nothing
+ * beyond giving its SettingsSections an id. Plain words in the page's own
+ * column. Hidden while the page has fewer than two.
  */
 export function SectionNav() {
   const ref = useRef<HTMLDivElement>(null);
@@ -234,18 +237,16 @@ export function SectionNav() {
   }, []);
 
   return (
-    <div ref={ref} hidden={sections.length < 2} data-testid="settings-section-nav" className="flex flex-wrap gap-1.5 mb-6">
+    <div ref={ref} hidden={sections.length < 2} data-testid="settings-section-nav" data-section-nav="" className="flex flex-wrap gap-x-5 gap-y-1 mb-6">
       {sections.map((section) => (
-        <Button
+        <button
           key={section.id}
           type="button"
-          variant="ghost"
-          size="xs"
           onClick={() => { if (ref.current?.parentElement) scrollToSettingsSection(section.id, ref.current.parentElement); }}
-          className="px-3 text-xs font-normal bg-muted text-foreground"
+          className={cn('rounded-sm py-1 text-sm text-muted-foreground transition-colors hover:text-foreground', TOUCH_HIT_AREA)}
         >
           {section.title}
-        </Button>
+        </button>
       ))}
     </div>
   );
@@ -255,7 +256,7 @@ export function SectionNav() {
 function AdvancedBadge() {
   const t = useTranslations('settings.advanced_switch');
   return (
-    <span className="text-[0.625rem] px-1.5 py-0.5 rounded bg-accent text-accent-foreground font-medium">
+    <span className="text-3xs px-1.5 py-0.5 rounded bg-accent text-accent-foreground font-medium">
       {t('badge')}
     </span>
   );
@@ -303,14 +304,15 @@ export function SettingsSection({ title, description, children, advanced, id, te
         </div>
         {action}
       </div>
-      <div className="space-y-4">{children}</div>
+      {/* Rows go by the width of the page and not of the window: it may stand in one half of it. */}
+      <div className="@container space-y-4">{children}</div>
     </div>
   );
 }
 
 interface SettingItemProps {
   label: string;
-  description?: string;
+  description?: ReactNode;
   children: ReactNode;
   locked?: boolean;
   /** Hidden until the Advanced switch is on. */
@@ -323,6 +325,8 @@ interface SettingItemProps {
    * row's control keeps the label alone as its name.
    */
   term?: GlossaryId;
+  /** Beside the label, after the term's button: an info button of the row's own. */
+  info?: ReactNode;
 }
 
 /** A field that has a name of its own: aria-label, aria-labelledby or a <label>. */
@@ -332,7 +336,7 @@ function hasOwnName(el: HTMLElement): boolean {
   return !!el.id && !!el.ownerDocument.querySelector(`label[for="${CSS.escape(el.id)}"]`);
 }
 
-export function SettingItem({ label, description, children, locked, advanced, nested, term }: SettingItemProps) {
+export function SettingItem({ label, description, children, locked, advanced, nested, term, info }: SettingItemProps) {
   const labelId = useId();
   const { visible, marker } = useAdvancedVisibility(advanced);
   // A row with one text field, select or textarea and nothing naming it
@@ -360,7 +364,7 @@ export function SettingItem({ label, description, children, locked, advanced, ne
         // last:border-b-0, not last:border-0: a nested row that is the last
         // in its wrapper keeps its bar on the start side.
         "flex gap-2 sm:items-start sm:justify-between sm:gap-4 py-3 border-b border-border last:border-b-0",
-        inlineSwitch ? "flex-row items-start justify-between gap-4" : "flex-col sm:flex-row",
+        inlineSwitch ? "flex-row items-start justify-between gap-4" : "flex-col sm:flex-row @max-lg:flex-col @max-lg:items-start @max-lg:gap-2",
         nested && "ms-4 ps-3 border-s-2 border-s-border border-b-transparent py-2",
       )}
     >
@@ -368,6 +372,7 @@ export function SettingItem({ label, description, children, locked, advanced, ne
         <div className="flex items-center gap-1.5">
           <label id={labelId} className="text-sm font-medium text-foreground">{label}</label>
           {term && <TermInfo id={term} />}
+          {info}
           {advanced && <AdvancedBadge />}
         </div>
         {description && (
@@ -377,7 +382,7 @@ export function SettingItem({ label, description, children, locked, advanced, ne
       </div>
       <SettingLabelContext.Provider value={labelId}>
         {/* The admin's value stays readable; inert keeps mouse and keyboard off it. */}
-        <div ref={controlsRef} className={cn("flex-shrink-0 min-w-0 max-w-full sm:max-w-[70%] wrap-anywhere", locked && "opacity-60")} inert={locked || undefined}>{children}</div>
+        <div ref={controlsRef} className={cn("flex-shrink-0 min-w-0 max-w-full sm:max-w-[70%] @max-lg:max-w-full wrap-anywhere", locked && "opacity-60")} inert={locked || undefined}>{children}</div>
       </SettingLabelContext.Provider>
     </div>
   );
@@ -426,16 +431,47 @@ export function ToggleSwitch({ checked, onChange, disabled, ariaLabel, testId }:
   );
 }
 
+interface CheckboxRowProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  /** Between the box and the text: the folder's icon. */
+  icon?: ReactNode;
+  children: ReactNode;
+}
+
+/** One line of a list to pick several from: folders, shared mailboxes. */
+export function CheckboxRow({ checked, onChange, icon, children }: CheckboxRowProps) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="w-full flex items-center gap-2.5 py-1.5 px-2 rounded-md hover:bg-muted/50 text-start"
+    >
+      <span className={cn(
+        "flex items-center justify-center w-4 h-4 rounded border flex-shrink-0 transition-colors",
+        checked ? "bg-primary border-primary text-primary-foreground" : "border-muted-foreground/50 bg-background"
+      )}>
+        {checked && <Check className="w-3 h-3" />}
+      </span>
+      {icon}
+      <span className="text-sm text-foreground truncate">{children}</span>
+    </button>
+  );
+}
+
 interface RadioGroupProps {
   value: string;
   onChange: (value: string) => void;
-  options: { value: string; label: string }[];
+  /** `disabled`: can't be picked now, `title` says why. */
+  options: { value: string; label: string; disabled?: boolean; title?: string }[];
 }
 
 export function RadioGroup({ value, onChange, options }: RadioGroupProps) {
   const labelledBy = useContext(SettingLabelContext);
   return (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby={labelledBy}>
+    <div data-segments="" className="flex flex-wrap gap-1.5" role="group" aria-labelledby={labelledBy}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -443,12 +479,15 @@ export function RadioGroup({ value, onChange, options }: RadioGroupProps) {
           aria-pressed={value === option.value}
           // Read by useOptionPreview, which draws the option under the pointer.
           data-option-value={option.value}
-          onClick={() => onChange(option.value)}
+          aria-disabled={option.disabled || undefined}
+          title={option.title}
+          onClick={() => { if (!option.disabled) onChange(option.value); }}
           className={cn(
             'px-3 py-1.5 text-xs rounded-md transition-colors duration-150',
             value === option.value
               ? 'bg-primary text-primary-foreground font-medium'
-              : 'bg-muted hover:bg-accent text-foreground'
+              : 'bg-muted hover:bg-accent text-foreground',
+            option.disabled && 'cursor-not-allowed opacity-60',
           )}
         >
           {option.label}
@@ -476,6 +515,7 @@ export function Select({ value, onChange, options, disabled, className, ariaLabe
   const labelledBy = useContext(SettingLabelContext);
   return (
     <select
+      data-field=""
       value={value}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}

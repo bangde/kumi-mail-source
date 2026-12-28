@@ -2,19 +2,23 @@
 // files the user just attached. All but uploadBlob and upfiles.get are for
 // the privileged tier only.
 
-import type { ApiMethods } from './api-method';
+import type { InstalledPlugin } from '../plugin-types';
+import { WRITE_RATES, type ApiMethods } from './api-method';
 import type { IJMAPClient } from '@/lib/jmap/client-interface';
 import { labelRawSend } from '@/lib/outgoing/classification-raw';
-import { completesComposeTakeover, composeTakeoverOptions, trackRawSend } from '@/lib/outgoing/compose-takeover';
+import { completesComposeTakeover, composeTakeoverOptions, refuseGivenUpSend, trackRawSend } from '@/lib/outgoing/compose-takeover';
 import { noteUnconfirmedRawSend, rawMessageId, reconcileRawSend } from '@/lib/outgoing/unconfirmed-raw-sends';
 import { takeoverSubmission, withTakeoverHeaders } from '@/lib/outgoing/takeover-headers';
 import { getOutboxHooks } from '@/lib/offline/outbox-hooks';
 import { useAuthStore } from '@/stores/auth-store';
-import { useEmailStore } from '@/stores/email-store';
+import { frontMailView } from '@/stores/email/front-view';
+import { stripCrossAccountIdentityPrefix } from '@/hooks/use-pro-multi-account-identities';
 import { isServerSetKeyword } from '../jmap/server-keywords';
+import { IMPORTED_KEYWORD } from '../email-headers';
 import { fileStorage } from '../plugin-storage';
+import { noteUploadReport, reportUploadProgress } from '../upload-progress';
 import { generateUUID } from '../uuid';
-import { readFileName, readMediaType, sessionClient } from './host-api-input';
+import { readFileName, readId, readMediaType, sessionClient } from './host-api-input';
 
 /**
  * Fetch the raw bytes of a blob by id, using the host's authenticated JMAP
@@ -87,9 +91,11 @@ function ownBytes(rawBytes: ArrayBuffer | ArrayBufferView): Uint8Array {
  * label it went out.
  */
 function takeoverMessage(rawBytes: ArrayBuffer | ArrayBufferView, identityId: string, opts: JmapSubmitRawOptions | undefined, pluginId: string) {
+  // First, as they may refuse the send.
+  refuseGivenUpSend(pluginId, identityId);
+  const takeover = composeTakeoverOptions(pluginId, identityId);
   let submitted: (() => void) | undefined;
   const labelled = labelRawSend(ownBytes(rawBytes), identityId, opts?.labelToken, done => { submitted = done; });
-  const takeover = composeTakeoverOptions(pluginId, identityId);
   const complete = withTakeoverHeaders(labelled, takeover);
   return {
     complete,
@@ -97,6 +103,23 @@ function takeoverMessage(rawBytes: ArrayBuffer | ArrayBufferView, identityId: st
     blob: new Blob([complete.buffer as ArrayBuffer], { type: 'message/rfc822' }),
     submitted: () => submitted?.(),
   };
+}
+
+function resolveRawSendTarget(method: string, identityId: string): {
+  client: IJMAPClient;
+  rawIdentityId: string;
+  localAccountId: string | null;
+} {
+  const { localAccountId, rawId } = stripCrossAccountIdentityPrefix(identityId);
+  if (!rawId) throw new Error(`${method}: identityId required`);
+  if (localAccountId) {
+    const auth = useAuthStore.getState();
+    const client = auth.getClientForAccount(localAccountId)
+      ?? (localAccountId === auth.activeAccountId ? auth.client : undefined);
+    if (!client) throw new Error(`${method}: no active session for account`);
+    return { client, rawIdentityId: rawId, localAccountId };
+  }
+  return { client: sessionClient(method), rawIdentityId: rawId, localAccountId: null };
 }
 
 /**
@@ -111,18 +134,22 @@ async function doJmapSendRaw(
   pluginId = '',
 ): Promise<unknown> {
   if (typeof identityId !== 'string' || !identityId) throw new Error('jmap.sendRaw: identityId required');
-  const client = sessionClient('jmap.sendRaw');
+  const { client, rawIdentityId, localAccountId } = resolveRawSendTarget('jmap.sendRaw', identityId);
   const { complete, submission, blob, submitted } = takeoverMessage(rawBytes, identityId, opts, pluginId);
-  const result = await trackRawSend(pluginId, identityId, true, () => sendOnce(client, complete, true, () =>
-    useEmailStore.getState().sendRawEmail(
+  const result = await trackRawSend(pluginId, identityId, true, () => sendOnce(client, localAccountId, complete, true, () =>
+    frontMailView().getState().sendRawEmail(
       client,
       blob,
-      identityId,
+      rawIdentityId,
       opts?.delayedUntil,
       opts?.envelopeRecipients,
       // Completing the composer's send: offline mode may keep it (#523). Its
       // delivery notifications and required TLS go to the server with it.
-      { outbox: completesComposeTakeover(pluginId, identityId), ...(submission ? { submission } : {}) },
+      {
+        outbox: completesComposeTakeover(pluginId, identityId),
+        ...(submission ? { submission } : {}),
+        ...(localAccountId ? { localAccountId } : {}),
+      },
     )));
   submitted();
   return result;
@@ -138,21 +165,21 @@ async function doJmapSubmitRaw(
   pluginId = '',
 ): Promise<unknown> {
   if (typeof identityId !== 'string' || !identityId) throw new Error('jmap.submitRaw: identityId required');
-  const client = sessionClient('jmap.submitRaw');
+  const { client, rawIdentityId, localAccountId } = resolveRawSendTarget('jmap.submitRaw', identityId);
   const { complete, submission, blob, submitted } = takeoverMessage(rawBytes, identityId, opts, pluginId);
 
   // Completing the composer's send while offline: kept in the outbox (#523).
   const outbox = completesComposeTakeover(pluginId, identityId) ? getOutboxHooks() : null;
   if (outbox?.shouldQueue(client)) {
-    const queued = await outbox.queueRaw(client, blob, { identityId, delayedUntil: opts?.delayedUntil, envelopeRecipients: opts?.envelopeRecipients, submitOnly: true, ...(submission ? { submission } : {}) });
+    const queued = await outbox.queueRaw(client, blob, { identityId: rawIdentityId, delayedUntil: opts?.delayedUntil, envelopeRecipients: opts?.envelopeRecipients, submitOnly: true, ...(submission ? { submission } : {}) });
     submitted();
     return queued;
   }
 
-  const result = await trackRawSend(pluginId, identityId, false, () => sendOnce(client, complete, false, () =>
+  const result = await trackRawSend(pluginId, identityId, false, () => sendOnce(client, localAccountId, complete, false, () =>
     client.submitRawEmail(
       blob,
-      identityId,
+      rawIdentityId,
       opts?.delayedUntil,
       opts?.envelopeRecipients,
       undefined,
@@ -166,8 +193,14 @@ async function doJmapSubmitRaw(
  * A raw send of `bytes`, unless an earlier send of the same message may have
  * gone out and the server doesn't show that it didn't (unconfirmed-raw-sends.ts).
  */
-async function sendOnce<T>(client: IJMAPClient, bytes: Uint8Array, copyKept: boolean, send: () => Promise<T>): Promise<T> {
-  const login = useAuthStore.getState().activeAccountId;
+async function sendOnce<T>(
+  client: IJMAPClient,
+  localAccountId: string | null,
+  bytes: Uint8Array,
+  copyKept: boolean,
+  send: () => Promise<T>,
+): Promise<T> {
+  const login = localAccountId ?? useAuthStore.getState().activeAccountId;
   const messageId = rawMessageId(bytes);
   await reconcileRawSend(client, login, messageId, copyKept);
   try {
@@ -193,7 +226,8 @@ async function doJmapImportRaw(
 ): Promise<string> {
   const client = sessionClient('jmap.importRaw');
   const mailboxIds: Record<string, boolean> = {};
-  const mailboxes = await client.getMailboxes();
+  // The folders of the account the message goes into: ids repeat across accounts.
+  const mailboxes = await client.getMailboxes(opts?.accountId);
   for (const role of mailboxRoles) {
     const mailbox = mailboxes.find(mb => mb.role === role);
     if (!mailbox) {
@@ -209,9 +243,15 @@ async function doJmapImportRaw(
   // Stalwart 1.0 sets the attachment keyword an imported message deserves and
   // keeps any other it is given: a `$hasattachment` from the plugin would make
   // `hasAttachment` true for a message without attachments.
-  const keywords = opts?.keywords
-    ? Object.fromEntries(Object.entries(opts.keywords).filter(([keyword]) => !isServerSetKeyword(keyword)))
-    : undefined;
+  // Read when the plugin names none, as importRawEmail has it.
+  const own = Object.entries(opts?.keywords ?? { $seen: true })
+    .filter(([keyword]) => !isServerSetKeyword(keyword) && keyword.toLowerCase() !== IMPORTED_KEYWORD.toLowerCase());
+  const keywords = {
+    ...Object.fromEntries(own),
+    // Whatever the plugin says: the message wasn't received here, so the reader
+    // builds no trust on the header lines in it (as for an import from a file).
+    [IMPORTED_KEYWORD]: true,
+  };
 
   return client.importRawEmail(
     blob,
@@ -234,6 +274,17 @@ async function saveFile(formerFileID:string, file: File): Promise<string> {
   return fileId;
 }
 
+function doUploadProgress(plugin: InstalledPlugin, id: unknown, loaded: unknown, total: unknown): boolean {
+  const method = 'upfiles.progress';
+  const fileId = readId(id, method, 'fileId');
+  if (typeof loaded !== 'number' || typeof total !== 'number' || !(loaded >= 0) || !(total >= 0)) {
+    throw new Error(`${method}: loaded and total must be numbers of bytes`);
+  }
+  const wanted = reportUploadProgress(fileId, loaded, total);
+  if (wanted) noteUploadReport(plugin.id);
+  return wanted;
+}
+
 export const RAW_MAIL_METHODS: ApiMethods = {
   'jmap.fetchBlob': {
     permission: 'email:blob-read',
@@ -243,7 +294,7 @@ export const RAW_MAIL_METHODS: ApiMethods = {
   // Not privileged-only: the composer's `composer-attachment-source` slot is
   // built for untrusted plugins that upload a file (from cloud storage, say)
   // and hand the blob id to onAttach.
-  'jmap.uploadBlob': { permission: 'email:blob-write', run: (_plugin, args) => doJmapUploadBlob(args[0], args[1], args[2]) },
+  'jmap.uploadBlob': { permission: 'email:blob-write', rate: WRITE_RATES.uploads, run: (_plugin, args) => doJmapUploadBlob(args[0], args[1], args[2]) },
   'jmap.sendRaw': {
     permission: 'email:raw-send',
     privileged: true,
@@ -282,6 +333,8 @@ export const RAW_MAIL_METHODS: ApiMethods = {
   // file the user attaches. That grant is what the consent dialog for
   // email:blob-read says out loud.
   'upfiles.get': { permission: 'email:blob-read', run: (_plugin, args) => getFile(args[0] as string) },
+  // How far a plugin is with moving the file elsewhere (lib/upload-progress.ts).
+  'upfiles.progress': { permission: 'email:blob-write', run: (plugin, args) => doUploadProgress(plugin, args[0], args[1], args[2]) },
   // Replacing the bytes of a file the user is about to send is strictly more
   // dangerous than reading them, so the write stays privileged-only.
   'upfiles.save': { permission: 'email:blob-write', privileged: true, run: (_plugin, args) => saveFile(args[0] as string, args[1] as File) },

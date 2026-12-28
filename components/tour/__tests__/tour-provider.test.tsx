@@ -25,13 +25,15 @@ vi.mock('@/lib/app-commands', () => ({ requestAppCommand: env.command }));
 vi.mock('@/components/pro/pro-interface-redirect', () => ({ useProInterfaceActive: () => env.proActive }));
 vi.mock('../tour-overlay', () => ({ TourOverlay: () => null }));
 vi.mock('@/stores/auth-store', () => ({
-  useAuthStore: (sel: (s: unknown) => unknown) => sel({ isDemoMode: true, client: { supportsContacts: () => true, supportsFiles: () => env.files } }),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({
+    isDemoMode: true,
+    client: { supportsContacts: () => true, supportsCalendars: () => true, supportsFiles: () => env.files },
+  }),
 }));
-vi.mock('@/stores/calendar-store', () => ({
-  useCalendarStore: (sel: (s: unknown) => unknown) => sel({ supportsCalendar: true }),
-}));
-vi.mock('@/stores/file-store', () => ({
-  useFileStore: (sel: (s: unknown) => unknown) => sel({ supportsFiles: env.filesProbe }),
+// The Files probe result lives outside the file store, so the tour does not
+// pull the store into boot.
+vi.mock('@/lib/file-support-probe', () => ({
+  useFileSupportProbe: () => env.filesProbe,
 }));
 vi.mock('@/stores/policy-store', () => ({
   usePolicyStore: (sel: (s: unknown) => unknown) => sel({ isFeatureEnabled: () => true }),
@@ -196,5 +198,26 @@ describe('tour under the Pro shell', () => {
     expect(proTabOfTourStep({ target: '[data-tour="composer"]' })).toBeNull();
     expect(proTabOfTourStep({ target: '[data-tour="sidebar"]' })).toBe('mail');
     expect(proTabOfTourStep({ target: 'x', page: '/settings' })).toBe('settings');
+  });
+});
+
+describe('the step about tabs', () => {
+  it('is part of the tour while tabs are on', () => {
+    const steps = (tabs: boolean) => getTourSteps({ isDemoMode: false, supportsCalendar: true, supportsFiles: true, tabs }).map((s) => s.id);
+    expect(steps(false)).not.toContain('tabs');
+    expect(steps(true).indexOf('tabs')).toBe(steps(true).indexOf('nav-calendar') - 1);
+  });
+
+  it('shows by itself without starting or finishing the tour', () => {
+    env.phone = false;
+    env.proActive = true;
+    updateSetting.mockClear();
+    render(<TourProvider><Probe /></TourProvider>);
+    act(() => api.showTabsStep());
+    expect(probe()).toBe('1/1/tabs');
+    act(() => api.nextStep());
+    expect(probe()).toBe('off');
+    expect(env.command).not.toHaveBeenCalled();
+    expect(updateSetting).not.toHaveBeenCalled();
   });
 });

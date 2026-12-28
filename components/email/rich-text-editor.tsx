@@ -1,22 +1,26 @@
 "use client";
 
+import "./composer.css";
 import React, { useEffect, useCallback, useLayoutEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useEditor, useEditorState, EditorContent, type Editor } from "@tiptap/react";
 import type { SuggestionProps } from "@tiptap/suggestion";
 import StarterKit from "@tiptap/starter-kit";
 import Paragraph from "@tiptap/extension-paragraph";
-import Heading from "@tiptap/extension-heading";
+import Heading, { type Level } from "@tiptap/extension-heading";
 import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
 import TextAlign from "@tiptap/extension-text-align";
 import { TextDirection } from "@/components/email/text-direction";
+import { ImeComposition } from "@/components/email/ime-composition";
 import { PlainTextPaste } from "@/components/email/plain-text-paste";
 import { handlePlainPasteKey } from "@/components/email/paste-plain-shortcut";
 import { pastedImageFiles } from "@/components/email/paste-images";
 import { TextStyle, BackgroundColor } from "@tiptap/extension-text-style";
 import Color from "@tiptap/extension-color";
+import { FontFamily } from "@/components/email/font-family";
 import { FontSize, FONT_SIZES, composeTextStyleCss, type ComposeTextStyle } from "@/components/email/font-size";
+import { COMPOSE_FONTS, composeFontFor } from "@/lib/compose-fonts";
 import { ResizableImage } from "@/components/email/resizable-image";
 import Placeholder from "@tiptap/extension-placeholder";
 import {
@@ -31,18 +35,23 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { ReplyQuoteCollapse } from "@/components/email/reply-quote-collapse";
 import { QuotedHtml, restoreCaretAfterContentSync, serializeEditorContent } from "@/components/email/quoted-html";
+import { boundNesting } from "@/lib/html-nesting";
 import { keepLoadedParagraphSpacing, paragraphStyleWithoutSpacing, trailingParagraphBreakRule } from "@/components/email/paragraph-breaks";
 import { SignatureBlock } from "@/components/email/signature-block";
+import { LinkedFiles } from "@/components/email/linked-files-node";
+import { useFileBlockWords } from "@/components/email/use-file-block-words";
 import { styledBlockAttributes } from "@/components/email/styled-block-attributes";
+import { StyledLists } from "@/components/email/styled-lists";
 import { RecipientMention, RecipientMentionList, type RecipientMentionListHandle } from "@/components/email/recipient-mention";
 import { MentionChipCard, setMentionRecipients } from "@/components/email/mention-chip";
 import { mentionSuggestions, type MentionCandidate, type MentionContact } from "@/lib/recipient-mentions";
 import { cn } from "@/lib/cn";
 import { useOutsidePress } from "@/hooks/use-dismiss";
-import { getMarkRange } from "@tiptap/core";
+import { getMarkRange, textblockTypeInputRule } from "@tiptap/core";
 import { LinkDialog, withLinkScheme } from "@/components/email/link-dialog";
 import { ImageUrlDialog } from "@/components/email/image-url-dialog";
 import { ImageAltDialog } from "@/components/email/image-alt-dialog";
+import { captureVisibleAnchorRect, type PopoverAnchorRect } from "@/components/ui/anchored-popover";
 import { useFormatPainter } from "@/components/email/use-format-painter";
 import {
   FOLDABLE_GROUPS,
@@ -82,6 +91,7 @@ import {
   Heading2,
   Table as TableIcon,
   Baseline,
+  Typeface,
   Highlighter,
   Rows3,
   ChevronRight,
@@ -116,12 +126,31 @@ const StyledParagraph = Paragraph.extend({
   },
 });
 
+// The levels the toolbar, its shortcuts and Markdown typing create.
+const COMPOSED_HEADING_LEVELS: Level[] = [1, 2];
+
+// Every level parses, so a draft or pasted text with an <h3> keeps it and its
+// style instead of turning into a paragraph. Typing still makes only the levels
+// the toolbar offers.
 const StyledHeading = Heading.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
       ...styledBlockAttributes,
     };
+  },
+  addKeyboardShortcuts() {
+    return Object.fromEntries(COMPOSED_HEADING_LEVELS.map((level) => [
+      `Mod-Alt-${level}`,
+      () => this.editor.commands.toggleHeading({ level }),
+    ]));
+  },
+  addInputRules() {
+    return COMPOSED_HEADING_LEVELS.map((level) => textblockTypeInputRule({
+      find: new RegExp(`^(#{1,${level}})\\s$`),
+      type: this.type,
+      getAttributes: { level },
+    }));
   },
 });
 
@@ -190,8 +219,9 @@ interface RichTextEditorProps {
   textCheck?: TextCheckOptions;
   /**
    * Buttons after the toolbar's own, drawn like them (the composer's
-   * composer-format-actions). They never fold behind More, and a click keeps
-   * the text's selection.
+   * composer-format-actions). Where the row is short they go behind More
+   * first, before any of the toolbar's own groups. A click keeps the text's
+   * selection.
    */
   extraActions?: ToolbarExtraAction[];
 }
@@ -213,26 +243,16 @@ export function editorA11yAttributes({ ariaLabel, ariaInvalid, ariaDescribedBy, 
 }
 
 const NO_EXTRA_ACTIONS: ToolbarExtraAction[] = [];
+/** Before the toolbar is measured: nothing folded, every plugin button in the row. */
+const NO_FOLD = { groups: 0, extras: Number.POSITIVE_INFINITY };
 
-type AltRequest = { src: string } | { pos: number };
+type AltRequest = { pos: number };
 
-/** The image an alt-text request is about: a new one by its src (no alt yet), an existing one by position. */
+/** The image an alt-text request is about; null once it is gone. */
 function findAltTarget(editor: Editor, request: AltRequest | undefined): { pos: number; alt: string | null; src: string } | null {
   if (!request) return null;
-  const { doc } = editor.state;
-  if ("pos" in request) {
-    const node = doc.nodeAt(request.pos);
-    return node?.type.name === "image" ? { pos: request.pos, alt: node.attrs.alt, src: node.attrs.src } : null;
-  }
-  let found: { pos: number; alt: string | null; src: string } | null = null;
-  doc.descendants((node, pos) => {
-    if (found) return false;
-    if (node.type.name === "image" && node.attrs.src === request.src && node.attrs.alt == null) {
-      found = { pos, alt: null, src: node.attrs.src };
-    }
-    return !found;
-  });
-  return found;
+  const node = editor.state.doc.nodeAt(request.pos);
+  return node?.type.name === "image" ? { pos: request.pos, alt: node.attrs.alt, src: node.attrs.src } : null;
 }
 
 /**
@@ -399,6 +419,7 @@ export function RichTextEditor({
   // Read once when the editor is built: a reply opens with the quote as set.
   const replyQuoteExpanded = useSettingsStore((st) => st.replyQuoteDisplay === 'expanded');
   const tComposer = useTranslations("email_composer");
+  const fileBlockWords = useFileBlockWords();
   const tUx = useTranslations("compose_ux");
   const tQuote = useTranslations("email_viewer");
   const onImageUploadRef = React.useRef(onImageUpload);
@@ -425,14 +446,15 @@ export function RichTextEditor({
   const onShowToolbarRef = useRef(onShowToolbar);
   onShowToolbarRef.current = onShowToolbar;
   const focusToolbarOnShowRef = useRef(false);
-  // Images waiting for a description, one dialog at a time: a new image is
-  // found by its src (it has no alt yet), an existing one by its position.
+  // Images waiting for a description, one dialog at a time.
   const [altQueue, setAltQueue] = useState<AltRequest[]>([]);
   // Insert link, for the key handler set up with the editor.
   const addLinkRef = useRef<(() => void) | null>(null);
   // What the editor reported through onChange, oldest first, until the parent
   // hands it back as `content`.
   const unechoedOutputsRef = useRef<string[]>([]);
+  // The editor parses what it starts with itself.
+  const [firstContent] = useState(() => boundNesting(content));
 
   const editor = useEditor({
     extensions: [
@@ -443,7 +465,8 @@ export function RichTextEditor({
         underline: false,
       }),
       StyledParagraph,
-      StyledHeading.configure({ levels: [1, 2] }),
+      StyledHeading.configure({ levels: [1, 2, 3, 4, 5, 6] }),
+      StyledLists,
       Underline,
       Link.configure({
         openOnClick: false,
@@ -456,6 +479,7 @@ export function RichTextEditor({
       Color,
       BackgroundColor,
       FontSize,
+      FontFamily,
       ResizableImage.configure({
         onEditAlt: (pos: number) => setAltQueue((queue) => [...queue, { pos }]),
         editAltLabel: tComposer("image_alt.edit"),
@@ -494,7 +518,9 @@ export function RichTextEditor({
       // in the sent mail (see signature-block.ts). Double-click unlocks it
       // into editable content (#822).
       SignatureBlock.configure({ editHint: tComposer('signature_edit_hint') }),
+      LinkedFiles.configure({ words: fileBlockWords, removeLabel: (name: string) => `${tComposer('recipient_remove')} ${name}` }),
       TextDirection,
+      ImeComposition,
       PlainTextPaste,
       TablePaste,
       // "@" offers the recipients and inserts a first name (see
@@ -532,7 +558,7 @@ export function RichTextEditor({
     // the name of ours, which sets it per block: two of a name made tiptap
     // warn on every composer open.
     enableCoreExtensions: { textDirection: false },
-    content,
+    content: firstContent,
     editorProps: {
       attributes: editorA11yAttributes({ ariaLabel, ariaInvalid, ariaDescribedBy, defaultTextStyle, spellcheck, lang }),
       handleKeyDown: (view, event) => {
@@ -668,7 +694,7 @@ export function RichTextEditor({
       ].map((name) => ed.isActive(name)).concat(
         ed.isActive("heading", { level: 1 }), ed.isActive("heading", { level: 2 }),
         ed.isActive({ textAlign: "left" }), ed.isActive({ textAlign: "center" }), ed.isActive({ textAlign: "right" }),
-      ).join() + `|${style.fontSize ?? ""}|${style.color ?? ""}|${style.backgroundColor ?? ""}|${ed.getAttributes("paragraph").dir ?? ""}`;
+      ).join() + `|${style.fontSize ?? ""}|${style.fontFamily ?? ""}|${style.color ?? ""}|${style.backgroundColor ?? ""}|${ed.getAttributes("paragraph").dir ?? ""}|${ed.getAttributes("heading").dir ?? ""}`;
     },
   });
 
@@ -693,8 +719,11 @@ export function RichTextEditor({
   // (compose-p2-7); on a link it starts from the link's text and address and
   // offers "Remove link". The range is kept from when the dialog opened: the
   // dialog takes the focus, and with it the editor's selection.
-  const [linkDialog, setLinkDialog] = useState<{ href: string; text: string; from: number; to: number } | null>(null);
+  const [linkDialog, setLinkDialog] = useState<{ href: string; text: string; from: number; to: number; anchorRect: PopoverAnchorRect | null } | null>(null);
   const [pictureDialog, setPictureDialog] = useState(false);
+  const [pictureAnchor, setPictureAnchor] = useState<PopoverAnchorRect | null>(null);
+  const pictureButtonRef = useRef<HTMLElement | null>(null);
+  const linkButtonRef = useRef<HTMLElement | null>(null);
   const tPicture = useTranslations("ux_p3_settings.picture");
   const addLink = useCallback(() => {
     if (!editor) return;
@@ -707,7 +736,31 @@ export function RichTextEditor({
       if (range) ({ from, to } = range);
     }
     const text = editor.state.doc.textBetween(from, to, " ");
-    setLinkDialog({ href: previousUrl ?? "", text, from, to });
+    let anchorRect: PopoverAnchorRect | null = null;
+    try {
+      const start = editor.view.coordsAtPos(from);
+      const end = from === to ? start : editor.view.coordsAtPos(to);
+      const left = Math.min(start.left, end.left);
+      const right = Math.max(start.right, end.right);
+      const top = Math.min(start.top, end.top);
+      const bottom = Math.max(start.bottom, end.bottom);
+      if (bottom > top || right > left) {
+        anchorRect = {
+          top,
+          bottom,
+          left,
+          right,
+          width: Math.max(1, right - left),
+          height: Math.max(1, bottom - top),
+        };
+      }
+    } catch {
+      // Fall back to toolbar button below.
+    }
+    const linkBtn = toolbarRef.current?.querySelector<HTMLElement>('[data-toolbar-item="link"]') ?? null;
+    linkButtonRef.current = linkBtn;
+    if (!anchorRect) anchorRect = captureVisibleAnchorRect(linkBtn);
+    setLinkDialog({ href: previousUrl ?? "", text, from, to, anchorRect });
   }, [editor]);
   addLinkRef.current = addLink;
   const applyLink = useCallback(({ text, href }: { text: string; href: string }) => {
@@ -756,6 +809,10 @@ export function RichTextEditor({
   const [fontSizeMenuOpen, setFontSizeMenuOpen] = useState(false);
   const fontSizeWrapperRef = useRef<HTMLDivElement>(null);
   const fontSizeButtonRef = useRef<HTMLButtonElement>(null);
+  const tFont = useTranslations("settings.accessibility");
+  const [fontMenuOpen, setFontMenuOpen] = useState(false);
+  const fontWrapperRef = useRef<HTMLDivElement>(null);
+  const fontButtonRef = useRef<HTMLButtonElement>(null);
   const colorButtonRef = useRef<HTMLButtonElement>(null);
   const bgColorButtonRef = useRef<HTMLButtonElement>(null);
   const tableButtonRef = useRef<HTMLButtonElement>(null);
@@ -798,7 +855,8 @@ export function RichTextEditor({
 
   // One row: what doesn't fit goes behind "More formatting" (a wrapped
   // second row took the body's room in a narrow composer).
-  const [foldCount, setFoldCount] = useState(0);
+  const [fold, setFold] = useState<{ groups: number; extras: number }>(NO_FOLD);
+  const foldCount = fold.groups;
   const [moreOpen, setMoreOpen] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreWrapperRef = useRef<HTMLDivElement>(null);
@@ -807,7 +865,10 @@ export function RichTextEditor({
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
     if (!toolbar) return;
-    const measure = () => setFoldCount(measureFormattingToolbar(toolbar, !!rtlEditingSupport, extraCount));
+    const measure = () => setFold((prev) => {
+      const next = measureFormattingToolbar(toolbar, !!rtlEditingSupport, extraCount);
+      return prev.groups === next.groups && prev.extras === next.extras ? prev : next;
+    });
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
@@ -820,6 +881,7 @@ export function RichTextEditor({
 
   useOutsidePress(moreOpen, [moreWrapperRef], () => setMoreOpen(false));
   useOutsidePress(fontSizeMenuOpen, [fontSizeWrapperRef], () => setFontSizeMenuOpen(false));
+  useOutsidePress(fontMenuOpen, [fontWrapperRef], () => setFontMenuOpen(false));
   useOutsidePress(colorMenuOpen, [colorWrapperRef], () => setColorMenuOpen(false));
   useOutsidePress(bgColorMenuOpen, [bgColorWrapperRef], () => setBgColorMenuOpen(false));
   useOutsidePress(tableMenuOpen, [tableWrapperRef], () => setTableMenuOpen(false));
@@ -836,6 +898,7 @@ export function RichTextEditor({
   }
 
   const currentFontSize: string | null = editor.getAttributes("textStyle").fontSize ?? null;
+  const currentFont = composeFontFor(editor.getAttributes("textStyle").fontFamily);
   const currentColor: string | null = editor.getAttributes("textStyle").color ?? null;
   const currentBgColor: string | null = editor.getAttributes("textStyle").backgroundColor ?? null;
 
@@ -1044,6 +1107,61 @@ export function RichTextEditor({
             </ToolbarPopover>
           )}
         </div>
+
+        {place("font", <div ref={fontWrapperRef} className="relative">
+          <ToolbarButton
+            ref={fontButtonRef}
+            item="font"
+            active={fontMenuOpen || !!currentFont}
+            popup="menu"
+            expanded={fontMenuOpen}
+            onClick={() => setFontMenuOpen((v) => !v)}
+            title={currentFont ? `${tFont("font.label")}: ${currentFont.name}` : tFont("font.label")}
+          >
+            <Typeface className="w-4 h-4" />
+          </ToolbarButton>
+          {fontMenuOpen && (
+            <ToolbarPopover
+              label={tFont("font.label")}
+              role="menu"
+              triggerRef={fontButtonRef}
+              onClose={() => setFontMenuOpen(false)}
+              className="p-1 w-max"
+            >
+              {COMPOSE_FONTS.map((font) => (
+                <button
+                  key={font.name}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={currentFont === font}
+                  onClick={() => {
+                    editor.chain().focus().setFontFamily(font.stack).run();
+                    setFontMenuOpen(false);
+                  }}
+                  className={cn(
+                    "block w-full text-start px-2 py-1 text-sm rounded hover:bg-accent focus-visible:bg-accent transition-colors",
+                    currentFont === font && "bg-accent text-accent-foreground"
+                  )}
+                  style={{ fontFamily: font.stack }}
+                >
+                  {font.name}
+                </button>
+              ))}
+              <div className="h-px bg-border my-1" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="flex items-center gap-2 px-2 py-1 text-sm rounded hover:bg-accent focus-visible:bg-accent text-start w-full"
+                onClick={() => {
+                  editor.chain().focus().unsetFontFamily().run();
+                  setFontMenuOpen(false);
+                }}
+              >
+                <RemoveFormatting className="w-4 h-4" aria-hidden /> {tFont("compose_font.default")}
+              </button>
+            </ToolbarPopover>
+          )}
+        </div>)}
 
         <ToolbarSeparator />
         </>}
@@ -1285,7 +1403,12 @@ export function RichTextEditor({
             item="picture"
             popup="dialog"
             expanded={pictureDialog}
-            onClick={() => setPictureDialog(true)}
+            onClick={() => {
+              const btn = toolbarRef.current?.querySelector<HTMLElement>('[data-toolbar-item="picture"]') ?? null;
+              pictureButtonRef.current = btn;
+              setPictureAnchor(captureVisibleAnchorRect(btn));
+              setPictureDialog(true);
+            }}
             title={tPicture("button")}
           >
             <ImageIcon className="w-4 h-4" />
@@ -1442,9 +1565,10 @@ export function RichTextEditor({
         </ToolbarButton>
         </>)}
 
-        {extraCount > 0 && <>
-          <ToolbarSeparator />
-          {extraActions.map((action) => (
+        {extraCount > 0 && (() => {
+          // The plugin buttons past what the row holds go behind More, after its groups.
+          const shown = Math.min(extraCount, fold.extras);
+          const button = (action: ToolbarExtraAction) => (
             <ToolbarButton
               key={action.key}
               item={`extra:${action.key}`}
@@ -1454,8 +1578,10 @@ export function RichTextEditor({
             >
               {action.icon}
             </ToolbarButton>
-          ))}
-        </>}
+          );
+          if (shown < extraCount) overflow.push(<React.Fragment key="extras">{extraActions.slice(shown).map(button)}</React.Fragment>);
+          return shown > 0 ? <><ToolbarSeparator />{extraActions.slice(0, shown).map(button)}</> : null;
+        })()}
 
         {overflow.length > 0 && (
           <div ref={moreWrapperRef} className="relative">
@@ -1519,10 +1645,12 @@ export function RichTextEditor({
       {pictureFromWeb && (
         <ImageUrlDialog
           isOpen={pictureDialog}
-          onClose={() => setPictureDialog(false)}
+          onClose={() => { setPictureDialog(false); setPictureAnchor(null); }}
           onSubmit={({ src, alt }) => {
             editor.chain().focus().insertContent({ type: "image", attrs: { src, alt: alt || null } }).run();
           }}
+          anchorRect={pictureAnchor}
+          anchorRef={pictureButtonRef}
         />
       )}
 
@@ -1533,12 +1661,22 @@ export function RichTextEditor({
         defaultHref={linkDialog?.href ?? ""}
         onSubmit={({ text, href }) => applyLink({ text, href: withLinkScheme(href) })}
         onRemove={linkDialog?.href ? removeLink : undefined}
+        anchorRect={linkDialog?.anchorRect ?? null}
+        anchorRef={linkButtonRef}
       />
 
       <ImageAltDialog
         isOpen={!!altTarget}
         currentAlt={altTarget?.alt ?? null}
         src={altTarget?.src}
+        anchorRect={altTarget ? (() => {
+          const dom = editor.view.nodeDOM(altTarget.pos);
+          if (dom instanceof HTMLElement) {
+            const r = captureVisibleAnchorRect(dom);
+            if (r) return r;
+          }
+          return captureVisibleAnchorRect(toolbarRef.current?.querySelector<HTMLElement>('[data-toolbar-item="image-alt"]') ?? null);
+        })() : null}
         onSave={(alt) => {
           const target = findAltTarget(editor, altRequest);
           if (!target) return;

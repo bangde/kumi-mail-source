@@ -1,22 +1,20 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { Attachment, Email, Mailbox } from "@/lib/jmap/types";
 import type { IJMAPClient } from "@/lib/jmap/client-interface";
 import { isFilterEmpty, type SearchFilters } from "@/lib/jmap/search-utils";
 import { peekListAttachments, requestListAttachments, type ListAttachmentSource, type LoadListAttachments } from "@/lib/list-attachments";
-import { isFilePreviewable } from "@/lib/file-preview";
+import { listAttachmentScope, rememberedListAttachment, rememberListAttachment } from "@/lib/list-attachment-memory";
+import { realAttachments } from "@/components/email/attachment-chips";
 import { isPhishingMarked } from "@/lib/phishing-links";
-import { canDownload } from "@/lib/device-policy";
 import { clientForLogin } from "@/lib/login-client";
-import { useWopiStatus, canWopiOpen } from "@/hooks/use-wopi-status";
+import type { DocumentPlaceEntry } from "@/hooks/use-document-places";
+import { useOpenAttachment } from "./use-open-attachment";
 import { useAuthStore } from "@/stores/auth-store";
-import { useAccountStore } from "@/stores/account-store";
-import { useSettingsStore } from "@/stores/settings-store";
 import { resolveEmailBlobContext, resolveUnstampedEmailAccountId } from "@/stores/email/routing";
 import type { EmailBlobContext } from "@/stores/email/types";
-import { toast } from "@/stores/toast-store";
+import { useEmailStoreApi } from "@/hooks/use-email-store-api";
 
 interface MailAttachmentsOptions {
   client: IJMAPClient | null;
@@ -39,36 +37,14 @@ interface MailAttachmentsOptions {
 export function useMailAttachments({
   client, selectedEmail, viewingAccountId, viewMailboxes, selectedMailbox, searchQuery, searchFilters, searchMailboxId,
 }: MailAttachmentsOptions) {
-  const t = useTranslations();
-  // linksOff: the attachment of a message reported as phishing.
-  const [previewAttachment, setPreviewAttachment] = useState<{ blobId: string; name: string; type?: string; accountId?: string; client: IJMAPClient; linksOff?: boolean; policyAccount?: string | null } | null>(null);
-  // Office attachments open read-only in the configured WOPI editor (#1047).
-  const [officeAttachment, setOfficeAttachment] = useState<{ blobId: string; name: string; type?: string; size?: number; accountId: string; slot: number | null } | null>(null);
-  const wopiStatus = useWopiStatus(true);
+  const emailStore = useEmailStoreApi();
+  const { openAttachment, previewAttachment, setPreviewAttachment, handlePreviewAttachmentDownload, getPreviewAttachmentContent } = useOpenAttachment();
 
   // Resolve from the originating message, including direct shared folders.
   const resolveBlobSource = useCallback((email: typeof selectedEmail) => {
-    const { client: blobClient, accountId, clientAccountId } = resolveEmailBlobContext(email, client);
+    const { client: blobClient, accountId, clientAccountId } = resolveEmailBlobContext(emailStore.getState, email, client);
     return { blobClient, accountId, clientAccountId };
-  }, [client]);
-
-  // Opens an attachment the built-in preview cannot render but the office
-  // editor can (docx, odt, xlsx, ...). The launch route runs server-side with
-  // one login's cookie, so it needs that login's slot and an explicit
-  // accountId (the client's default one when the message is not delegated).
-  const openOfficeAttachment = useCallback((
-    blobClient: IJMAPClient,
-    attachment: { blobId: string; name: string; type?: string; size?: number },
-    accountId: string | undefined,
-    clientAccountId: string | undefined,
-  ): boolean => {
-    if (isFilePreviewable(attachment.name, attachment.type) || !canWopiOpen(wopiStatus, attachment.name)) return false;
-    const slot = clientAccountId
-      ? (useAccountStore.getState().getAccountById(clientAccountId)?.cookieSlot ?? null)
-      : null;
-    setOfficeAttachment({ ...attachment, accountId: accountId || blobClient.getAccountId(), slot });
-    return true;
-  }, [wopiStatus]);
+  }, [emailStore, client]);
 
   // Opening an attachment straight from a list row. Deliberately resolves
   // the blob source from that row's own email rather than the selected one:
@@ -76,25 +52,13 @@ export function useMailAttachments({
   // the selected message may be from another one entirely — or none.
   const handleOpenListAttachment = useCallback(async (email: Email, attachment: Attachment) => {
     const { blobClient, accountId, clientAccountId } = resolveBlobSource(email);
-    const name = attachment.name;
-    if (!blobClient || !name) return;
-    try {
-      const { mailAttachmentAction } = useSettingsStore.getState();
-      // The row's own account decides (Organisation > Devices): without
-      // downloads, whatever can be previewed is, and nothing else opens.
-      const downloadsOff = !canDownload(clientAccountId ?? email);
-      if ((mailAttachmentAction === 'preview' || downloadsOff) && isFilePreviewable(name, attachment.type)) {
-        setPreviewAttachment({ blobId: attachment.blobId, name, type: attachment.type, accountId, client: blobClient, linksOff: isPhishingMarked(email), policyAccount: clientAccountId ?? email.sourceClientAccountId ?? null });
-        return;
-      }
-      if ((mailAttachmentAction === 'preview' || downloadsOff) && openOfficeAttachment(
-        blobClient, { blobId: attachment.blobId, name, type: attachment.type, size: attachment.size }, accountId, clientAccountId,
-      )) return;
-      await blobClient.downloadBlob(attachment.blobId, name, attachment.type, accountId);
-    } catch (error) {
-      console.error("Failed to open attachment from the list:", error);
-    }
-  }, [resolveBlobSource, openOfficeAttachment]);
+    if (!attachment.name) return;
+    await openAttachment(
+      { blobId: attachment.blobId, name: attachment.name, type: attachment.type, size: attachment.size, messageId: email.id },
+      { client: blobClient, accountId, clientAccountId, policyAccount: email.sourceClientAccountId ?? null },
+      { linksOff: isPhishingMarked(email) },
+    );
+  }, [resolveBlobSource, openAttachment]);
 
   // Where a list row's attachment parts are fetched from: the same routing
   // the viewer uses to open that row (source stamps first, then the account
@@ -102,13 +66,19 @@ export function useMailAttachments({
   // loader stays stable and rows do not re-request on every folder count
   // change. A layout effect, because the rows ask from their own (passive)
   // effects in the same commit.
-  const listRowSourceRef = useRef<(email: Email) => { source: ListAttachmentSource; accountId?: string } | null>(() => null);
+  // `memory` names the login and account for what is remembered between
+  // visits (lib/list-attachment-memory.ts); null while the login is unknown.
+  const listRowSourceRef = useRef<(email: Email) => { source: ListAttachmentSource; accountId?: string; memory: string | null } | null>(() => null);
   useLayoutEffect(() => {
+    const memoryScope = (loginId: string | null | undefined, source: IJMAPClient, accountId: string | undefined) =>
+      loginId ? listAttachmentScope(loginId, accountId ?? source.getAccountId()) : null;
     listRowSourceRef.current = (email) => {
       const auth = useAuthStore.getState();
       if (email.sourceClientAccountId) {
         const source = auth.getClientForAccount(email.sourceClientAccountId);
-        return source ? { source, accountId: email.sourceAccountId } : null;
+        return source
+          ? { source, accountId: email.sourceAccountId, memory: memoryScope(email.sourceClientAccountId, source, email.sourceAccountId) }
+          : null;
       }
       // The login browsed, else the active one; none while it has no client.
       const source = clientForLogin(viewingAccountId, client);
@@ -120,7 +90,7 @@ export function useMailAttachments({
             searchActive: !!searchQuery || !isFilterEmpty(searchFilters),
             searchMailboxId,
           });
-      return { source, accountId };
+      return { source, accountId, memory: memoryScope(viewingAccountId ?? auth.activeAccountId, source, accountId) };
     };
   }, [client, viewingAccountId, viewMailboxes, selectedMailbox, searchQuery, searchFilters, searchMailboxId]);
 
@@ -128,67 +98,39 @@ export function useMailAttachments({
     const load: LoadListAttachments = (email, onLoad) => {
       const target = listRowSourceRef.current(email);
       if (!target) return () => {};
-      return requestListAttachments(target.source, target.accountId, email.id, onLoad);
+      const { memory } = target;
+      return requestListAttachments(target.source, target.accountId, email.id, (attachments) => {
+        // The next visit starts this row with the answer (see `remembered`).
+        if (memory) rememberListAttachment(memory, email.id, realAttachments(attachments).length > 0);
+        onLoad(attachments);
+      });
     };
     load.peek = (email) => {
       const target = listRowSourceRef.current(email);
       return target ? peekListAttachments(target.source, target.accountId, email.id) : undefined;
     };
+    load.remembered = (email) => {
+      const memory = listRowSourceRef.current(email)?.memory;
+      return memory ? rememberedListAttachment(memory, email.id) : undefined;
+    };
     return load;
   }, []);
 
-  const handleDownloadAttachment = async (blobId: string, name: string, type?: string, forceDownload?: boolean, source?: EmailBlobContext) => {
-    const { client: blobClient, accountId, clientAccountId } = source ?? resolveEmailBlobContext(selectedEmail, client);
-    if (!blobClient) return;
+  // The message an attachment is in: the one read, unless it is of another in its conversation.
+  const messageOf = (blobId: string) => (selectedEmail?.attachments?.some((attachment) => attachment.blobId === blobId) ? selectedEmail.id : undefined);
 
-    try {
-      const { mailAttachmentAction } = useSettingsStore.getState();
-      // The message's own account decides (Organisation > Devices).
-      const downloadsOff = !canDownload(clientAccountId ?? { client: blobClient });
-      const previews = mailAttachmentAction === 'preview' || downloadsOff;
-
-      if (!forceDownload && previews && isFilePreviewable(name, type)) {
-        setPreviewAttachment({ blobId, name, type, accountId, client: blobClient, linksOff: isPhishingMarked(selectedEmail), policyAccount: clientAccountId ?? null });
-        return;
-      }
-      if (!forceDownload && previews && openOfficeAttachment(
-        blobClient, { blobId, name, type }, accountId, clientAccountId,
-      )) return;
-
-      await blobClient.downloadBlob(blobId, name, type, accountId);
-    } catch (error) {
-      console.error("Failed to download attachment:", error);
-      toast.error(t("files.download_error"));
-    }
+  const handleDownloadAttachment = async (blobId: string, name: string, type?: string, forceDownload?: boolean, source?: EmailBlobContext, place?: DocumentPlaceEntry["options"]) => {
+    const messageId = source?.message?.id ?? messageOf(blobId);
+    return openAttachment({ blobId, name, type, messageId }, source ?? resolveEmailBlobContext(emailStore.getState, selectedEmail, client), {
+      forceDownload, linksOff: source?.message?.reported ?? isPhishingMarked(selectedEmail), place,
+    });
   };
 
   const handleDownloadConversationAttachment = (blobId: string, name: string, type: string | undefined, source: EmailBlobContext) =>
     handleDownloadAttachment(blobId, name, type, false, source);
 
-  const handlePreviewAttachmentDownload = useCallback(async () => {
-    const c = previewAttachment?.client;
-    if (!c || !previewAttachment) return;
-
-    await c.downloadBlob(previewAttachment.blobId, previewAttachment.name, previewAttachment.type, previewAttachment.accountId);
-  }, [previewAttachment]);
-
-  const getPreviewAttachmentContent = useCallback(async () => {
-    const c = previewAttachment?.client;
-    if (!c || !previewAttachment) {
-      throw new Error('No attachment selected');
-    }
-
-    const blob = await c.fetchBlob(previewAttachment.blobId, previewAttachment.name, previewAttachment.type, previewAttachment.accountId);
-
-    return {
-      blob,
-      contentType: previewAttachment.type || blob.type || 'application/octet-stream',
-    };
-  }, [previewAttachment]);
-
   return {
     handleOpenListAttachment, loadListAttachments, handleDownloadAttachment, handleDownloadConversationAttachment,
     previewAttachment, setPreviewAttachment, handlePreviewAttachmentDownload, getPreviewAttachmentContent,
-    officeAttachment, setOfficeAttachment,
   };
 }

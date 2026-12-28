@@ -214,7 +214,10 @@ describe('fitEmailBodyWidth', () => {
     expect(document.body.style.width).toBe('780px');
     expect(document.body.style.boxSizing).toBe('border-box');
     expect(document.body.style.transform).toBe('scale(0.5)');
-    expect(document.body.style.transformOrigin).toBe('top left');
+    // Important, or a page that locks its transform against the mail would not scale.
+    expect(document.body.style.getPropertyPriority('transform')).toBe('important');
+    expect(document.body.style.getPropertyPriority('width')).toBe('important');
+    expect(document.body.style.transformOrigin).toBe('left top');
   });
 
   it('anchors the shrink at the right edge in an RTL body', () => {
@@ -222,7 +225,7 @@ describe('fitEmailBodyWidth', () => {
     document.body.style.direction = 'rtl';
     fitEmailBodyWidth(document);
 
-    expect(document.body.style.transformOrigin).toBe('top right');
+    expect(document.body.style.transformOrigin).toBe('right top');
   });
 
   it('touches nothing when the mail already fits', () => {

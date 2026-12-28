@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { DragEvent } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ATTACHMENT_DRAG_MIME, parseAttachmentDragPayload } from "@/lib/attachment-drag-payload";
-import { useAttachmentDrag, type AttachmentDragSource } from "../use-attachment-drag";
+import { HOVER_PREFETCH_MAX_BYTES, useAttachmentDrag, type AttachmentDragSource } from "../use-attachment-drag";
 
 function dragEvent() {
   const data = new Map<string, string>();
@@ -66,6 +66,21 @@ describe("useAttachmentDrag", () => {
     expect(getBlobUrl).not.toHaveBeenCalled();
   });
 
+  it("leaves a large file for the drag: crossing the tile fetches nothing, a drag starts the fetch", () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+    );
+    const getBlobUrl = vi.fn(() => Promise.withResolvers<string | null>().promise);
+    const { result } = renderHook(() => useAttachmentDrag({ ...source, size: HOVER_PREFETCH_MAX_BYTES + 1, getBlobUrl }, true));
+
+    act(() => result.current.onPointerEnter());
+    expect(getBlobUrl).not.toHaveBeenCalled();
+
+    const { event } = dragEvent();
+    act(() => result.current.onDragStart(event));
+    expect(getBlobUrl).toHaveBeenCalledTimes(1);
+  });
+
   it("lets a token-only drag start before the blob URL exists", () => {
     const { result } = renderHook(() => useAttachmentDrag({
       ...source,
@@ -79,8 +94,19 @@ describe("useAttachmentDrag", () => {
     expect(preventDefault).not.toHaveBeenCalled();
   });
 
-  it("stays draggable for a blob even where DownloadURL is ignored", () => {
-    const { result } = renderHook(() => useAttachmentDrag(source, true));
-    expect(result.current.draggable).toBe(true);
+  it("releases a file that arrives after the tile is gone", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+    );
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { revokeObjectURL: revoke }));
+    const { promise, resolve } = Promise.withResolvers<string | null>();
+    const { result, unmount } = renderHook(() => useAttachmentDrag({ ...source, getBlobUrl: () => promise }, true));
+
+    act(() => result.current.onPointerEnter());
+    unmount();
+    resolve("blob:late");
+    await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:late"));
+    vi.unstubAllGlobals();
   });
 });

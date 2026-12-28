@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Calendar, CalendarEvent } from '@/lib/jmap/types';
 import { useCalendarStore } from '@/stores/calendar-store';
@@ -9,13 +9,7 @@ import { useTaskStore } from '@/stores/task-store';
 // "Copy to calendar…" (#1513): an event of a calendar the user can't change
 // is copied into one of their own, as a new event with its own UID.
 
-vi.mock('@/hooks/use-media-query', () => ({
-  useIsMobile: () => false,
-  useIsDesktop: () => true,
-  useIsFullDesktop: () => true,
-  useIsTablet: () => false,
-  useMediaQuery: () => false,
-}));
+vi.mock('@/hooks/use-media-query', async () => (await import('./helpers/media-query')).screenSize());
 vi.mock('@/components/layout/navigation-rail', () => ({ NavigationRail: () => null }));
 vi.mock('@/components/layout/sidebar-apps-modal', () => ({ SidebarAppsModal: () => null }));
 vi.mock('@/components/layout/inline-app-view', () => ({ InlineAppView: () => null }));
@@ -27,6 +21,7 @@ vi.mock('@/hooks/use-account-principal-emails', () => ({ useAccountPrincipalEmai
 vi.mock('@/hooks/use-config', () => ({ useConfig: () => ({ demoMode: false }) }));
 
 import { CalendarApp } from '../calendar-app';
+import { client } from './helpers/calendar-page';
 
 vi.setConfig({ testTimeout: 30000 });
 
@@ -57,14 +52,6 @@ function makeEvent(id: string, calendarId: string): CalendarEvent {
   } as unknown as CalendarEvent;
 }
 
-const client = {
-  getAccountId: () => 'acc',
-  getMaxParticipantsPerEvent: () => null,
-  supportsCalendars: () => true,
-  queryCalendarEvents: vi.fn().mockResolvedValue([]),
-  getCalendarEvent: vi.fn().mockResolvedValue(null),
-  getCalendarTasks: vi.fn().mockResolvedValue([]),
-};
 let createEvent: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -93,10 +80,12 @@ describe('CalendarApp copy to calendar (#1513)', () => {
     fireEvent.click(await screen.findByTestId('event-copy-to-calendar'));
 
     const dialog = await screen.findByTestId('copy-to-calendar-dialog');
-    // Only the user's own calendars are offered.
-    const options = Array.from(dialog.querySelectorAll('option')).map((o) => o.value);
-    expect(options).toEqual(['cal']);
-    fireEvent.click(screen.getByRole('button', { name: 'copy_button' }));
+    // Only the user's own calendars are offered. Opened from the context menu
+    // on a desktop it is an anchored popover (17fdcf8f8): one button per
+    // calendar, a click copies into it.
+    const offered = Array.from(dialog.querySelectorAll('button')).map((b) => b.textContent).filter(Boolean);
+    expect(offered).toEqual(['Personal']);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Personal' }));
 
     await waitFor(() => expect(createEvent).toHaveBeenCalledTimes(1));
     const data = createEvent.mock.calls[0][1] as Partial<CalendarEvent>;

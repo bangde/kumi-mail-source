@@ -106,6 +106,7 @@
 .kumi-login-links { display: flex; flex-wrap: wrap; gap: 24px; }
 .kumi-login-links a { color: var(--color-muted-foreground); text-decoration: none; }
 .kumi-login-links a:hover { color: var(--color-foreground); }
+.kumi-login-family { flex: 1 0 100%; margin: 0; font-size: 12px; text-align: center; text-wrap: balance; }
 
 /* Thai: Noto Sans Thai for the script, with the latin faces around it. */
 html[lang="th"] .kumi-login { font-family: Inter, "Noto Sans Thai", sans-serif; }
@@ -113,12 +114,13 @@ html[lang="th"] .kumi-login-title { font-family: "Space Grotesk", "Noto Sans Tha
 
 /* Phone: one column, full-width button. */
 @media (max-width: 640px) {
-  .kumi-login .login-stage { padding: 24px 12px; }
+  .kumi-login .login-stage { padding: 16px 12px; }
   .kumi-login .login-card { padding: 28px 22px 24px; border-radius: 24px; }
   .kumi-login-form { padding-top: 0; }
   .kumi-login-title { font-size: 34px; }
   .kumi-login-actions { flex-direction: column-reverse; align-items: stretch; }
   .kumi-login-actions > button, .kumi-login-primary { width: 100%; }
   .kumi-login-quiet { text-align: center; }
-  .kumi-login-footer { justify-content: center; }
+  .kumi-login-footer { justify-content: center; gap: 8px; padding: 12px 4px; }
+  .kumi-login-links { justify-content: center; gap: 4px 14px; }
 }

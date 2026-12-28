@@ -1,13 +1,19 @@
 "use client";
 
-import { useState, useId } from "react";
+import { useState, useId, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import { ModalShell } from "@/components/ui/modal-shell";
+import { AnchoredPopover, useIsPhoneViewport, type PopoverAnchorRect } from "@/components/ui/anchored-popover";
 import { Button } from "@/components/ui/button";
-import { Repeat, Trash2 } from "@/components/icons";
+import { Repeat, Trash2, X } from "@/components/icons";
 
 export type RecurrenceEditScope = "this" | "this_and_future" | "all";
 
+/**
+ * Asks which occurrences of a series a change is for: beside the event or task where there
+ * is an anchor, else in a dialog, as on phones. A delete is asked in the event itself
+ * (calendar-question.tsx) and comes here only when that isn't on screen.
+ */
 interface RecurrenceScopeDialogProps {
   isOpen: boolean;
   actionType: "edit" | "delete" | "rsvp";
@@ -16,8 +22,10 @@ interface RecurrenceScopeDialogProps {
   onClose: () => void;
   /** A line under the question, e.g. that the participants get a cancellation. */
   note?: string;
-  /** The series' title: a delete says which of its occurrences go (R3). */
+  /** The event's title: a delete says which of its occurrences go (R3). */
   eventTitle?: string;
+  anchorRect?: PopoverAnchorRect | null;
+  anchorRef?: RefObject<HTMLElement | null>;
 }
 
 const DELETE_MESSAGES: Record<RecurrenceEditScope, string> = {
@@ -34,8 +42,12 @@ export function RecurrenceScopeDialog({
   onClose,
   note,
   eventTitle = "",
+  anchorRect,
+  anchorRef,
 }: RecurrenceScopeDialogProps) {
   const t = useTranslations("calendar.recurrence_scope");
+  const tCommon = useTranslations("common");
+  const isMobile = useIsPhoneViewport();
   const id = useId();
   const [selected, setSelected] = useState<RecurrenceEditScope>("this");
 
@@ -56,8 +68,52 @@ export function RecurrenceScopeDialog({
   // The choice outlives the dialog closing; fall back when it is not offered.
   const choice = options.some((option) => option.value === selected) ? selected : options[0].value;
   const title = isDelete
-    ? t(isTask ? "delete_task_question" : "delete_question")
+    ? t("delete_question")
     : isRsvp ? t("rsvp_title") : t(isTask ? "edit_task_title" : "edit_title");
+
+  if (anchorRect && !isMobile) {
+    return (
+      <AnchoredPopover
+        anchorRect={anchorRect}
+        anchorRef={anchorRef}
+        onClose={onClose}
+        label={title}
+        width={284}
+        align="center"
+        testId="recurrence-scope-popover"
+      >
+        <div className="flex items-start justify-between gap-2 px-3 pt-2.5 pb-2 border-b border-border">
+          <div className="flex items-start gap-2 min-w-0">
+            <Repeat className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-foreground">{title}</div>
+              {note && <div className="text-2xs text-muted-foreground mt-0.5">{note}</div>}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={tCommon("close")}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+        <div className="p-1.5 space-y-0.5">
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => onSelect(option.value)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-start text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <span className="truncate">{option.label}</span>
+            </button>
+          ))}
+        </div>
+      </AnchoredPopover>
+    );
+  }
 
   return (
     <ModalShell

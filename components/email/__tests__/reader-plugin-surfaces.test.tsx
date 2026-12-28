@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import type { Email, Mailbox, ThreadGroup } from '@/lib/jmap/types';
 import { resetActions, setActionDispatcher, setPluginActions } from '@/lib/plugin-sandbox/actions';
 import { clearOffers, offerSlots, slotProps } from '@/components/plugins/__tests__/fake-plugin-offer';
+import { useUIStore } from '@/stores/ui-store';
 import { requestPanel } from '@/lib/plugin-sandbox/panel-requests';
 import { setupQuoteCollapse } from '@/lib/quote-collapse';
 
@@ -155,14 +156,34 @@ describe('email-detail-sidebar', () => {
     expect(screen.queryByTestId('slot-email-detail-sidebar')).toBeNull();
   });
 
-  it('answers no request on phones, where there is no panel', () => {
+  it('opens the panel over the whole screen on a phone and answers as on a desktop', () => {
     device.isMobile = true;
     offerSlots('p1', ['email-detail-sidebar']);
     viewer(textMail('Hi'));
-    let open: boolean | null = true;
-    act(() => { open = requestPanel('p1', 'email-detail-sidebar', 'open', undefined); });
-    expect(open).toBeNull();
+    // No panel beside the message on a phone.
     expect(screen.queryByTestId('slot-email-detail-sidebar')).toBeNull();
+    let open: boolean | null = null;
+    act(() => { open = requestPanel('p1', 'email-detail-sidebar', 'open', undefined); });
+    expect(open).toBe(true);
+    expect(document.querySelector('[data-plugin-phone-view-slot="email-detail-sidebar"]')).not.toBeNull();
+    act(() => { open = requestPanel('p1', 'email-detail-sidebar', 'close', undefined); });
+    expect(open).toBe(false);
+    expect(document.querySelector('[data-plugin-phone-view-slot="email-detail-sidebar"]')).toBeNull();
+  });
+
+  it('lists each plugin panel in the phone More panel, which opens it over the whole screen', async () => {
+    device.isMobile = true;
+    useUIStore.setState({ isMobile: true, isCompact: false });
+    try {
+      offerSlots('p1', ['email-detail-sidebar']);
+      viewer(textMail('Hi'));
+      fireEvent.click(screen.getByRole('button', { name: 'more_actions' }));
+      const entry = await screen.findByTestId('plugin-panel-entry-email-detail-sidebar-p1');
+      act(() => { fireEvent.click(entry); });
+      expect(document.querySelector('[data-plugin-phone-view-slot="email-detail-sidebar"]')).not.toBeNull();
+    } finally {
+      useUIStore.setState({ isMobile: false });
+    }
   });
 
   it('starts folded when the plugin asks for it, and remembers the user opening it', () => {
@@ -289,11 +310,13 @@ describe('email-footer', () => {
 });
 
 describe('reader-above-quote', () => {
-  it('sits between the new text of a plain-text reply and its folded quote', () => {
+  it('sits between the new text of a plain-text reply and its folded quote', async () => {
     offerSlots('p1', ['reader-above-quote']);
     const { container } = viewer(textMail(REPLY));
 
-    const frame = screen.getByTestId('slot-reader-above-quote');
+    // The plain body hands its element to the slot after it commits (a
+    // microtask, e7805fb11), so the frame comes in a tick after the body.
+    const frame = await screen.findByTestId('slot-reader-above-quote');
     const quote = container.querySelector('.email-content-text details')!;
     expect(quote).not.toBeNull();
     expect(follows(frame, quote)).toBe(true);
@@ -306,13 +329,16 @@ describe('reader-above-quote', () => {
     expect(anchor.style.height).toBe('');
   });
 
-  it('is not mounted for a message without a quote, or without a plugin', () => {
+  it('is not mounted for a message without a quote, or without a plugin', async () => {
     offerSlots('p1', ['reader-above-quote']);
     const { unmount } = viewer(textMail('Just some text.'));
+    // Let the body hand its element to the slot first (see above).
+    await act(async () => {});
     expect(screen.queryByTestId('slot-reader-above-quote')).toBeNull();
     unmount();
     clearOffers();
     const { container } = viewer(textMail(REPLY));
+    await act(async () => {});
     expect(container.querySelector(`[${QUOTE_ANCHOR_ATTR}]`)).toBeNull();
   });
 
@@ -530,6 +556,23 @@ describe('reader-actions', () => {
     expect(priority('Two')).toBeGreaterThan(priority('One'));
   });
 
+  // team-inbox at 1280: every plugin button gave way, Assign to me included.
+  it("keeps a plugin's main action longest, after its other buttons and the frame, before the toolbar's own", () => {
+    act(() => setPluginActions('team', 'Team inbox', 'reader-actions', [
+      { id: 'other', label: 'Mark done' },
+      { id: 'main', label: 'Assign to me', primary: true },
+    ]));
+    viewer(textMail('Hola'));
+
+    const priority = (name: string) => Number(screen.getByRole('button', { name }).dataset.overflowPriority);
+    expect(priority('Assign to me')).toBeGreaterThan(11);
+    expect(priority('Assign to me')).toBeLessThan(99);
+    expect(priority('Mark done')).toBeGreaterThan(99);
+    // Drawn first among the plugin buttons.
+    const buttons = screen.getAllByRole('button').filter((b) => b.hasAttribute('data-plugin-action-key'));
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Assign to me', 'Mark done']);
+  });
+
   it('offers the buttons with no room on the toolbar in the more menu, and only those', async () => {
     act(() => setPluginActions('p', 'Translator', 'reader-actions', [
       { id: 'fits', label: 'Fits' },
@@ -563,6 +606,31 @@ describe('reader-actions', () => {
   it('draws nothing without a plugin', () => {
     const { container } = viewer(textMail('Hola'));
     expect(container.querySelector('[data-plugin-actions="reader-actions"]')).toBeNull();
+  });
+});
+
+describe('links in a plain-text body', () => {
+  // A plain-text body renders in the page; its links meet the link check
+  // also through the browser's menu, a middle click and a drag.
+  afterEach(async () => {
+    const { clearAllHooks } = await import('@/lib/plugin-hooks');
+    clearAllHooks();
+  });
+
+  it('point at the open-link page in the reader and in a conversation while a check listens', async () => {
+    const { uiHooks } = await import('@/lib/plugin-hooks');
+    uiHooks.onBeforeExternalLink.register('p1', () => true);
+    const email = textMail('Agenda: https://site.example/agenda');
+    const { unmount } = viewer(email);
+    const link = document.querySelector('[data-plugin-source="email-body"] a') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toMatch(/\/open-link#/);
+    expect(link.getAttribute('data-link-href')).toBe('https://site.example/agenda');
+    unmount();
+
+    const thread = { threadKey: 't1', latestEmail: email, emails: [email], emailCount: 1 } as unknown as ThreadGroup;
+    render(<ThreadConversationView thread={thread} emails={[email]} onBack={() => {}} />);
+    const inConversation = document.querySelector('[data-plugin-source="email-body"] a') as HTMLAnchorElement;
+    expect(inConversation.getAttribute('href')).toMatch(/\/open-link#/);
   });
 });
 

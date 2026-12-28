@@ -83,6 +83,11 @@ describe('what a cold start imports', () => {
     expect(modules.has('components/admin/admin-page-icons.ts')).toBe(false);
   });
 
+  it('leaves the admin console to its page and its tab', () => {
+    expect(reached('app/(main)/admin/')).toEqual([]);
+    expect(modules.has('components/admin/admin-shell.tsx')).toBe(false);
+  });
+
   it('loads the desktop app hosts only in the desktop app', () => {
     for (const host of [
       'components/desktop/desktop-host.tsx',
@@ -102,9 +107,17 @@ describe('what a cold start imports', () => {
     }
   });
 
-  it('leaves offline mode to a browser that uses it; the wipe check stays', () => {
+  it('leaves offline mode to a browser that uses it; the wipe check runs on every page once idle', () => {
     expect(modules.has('lib/offline/offline-mode.ts')).toBe(false);
-    expect(modules.has('lib/offline/device-wipe.ts')).toBe(true);
+    // The wipe host is its own chunk now, but not held behind the first
+    // screen or sign-in like the other hosts: it mounts beside the app lock on
+    // every page, the sign-in page too, as soon as the browser is idle.
+    const deferred = readFileSync(join(ROOT, 'components/providers/deferred-hosts.tsx'), 'utf8');
+    expect(deferred).toMatch(/import\("@\/components\/offline\/device-wipe-host"\)/);
+    expect(deferred).toMatch(/export function DeferredDeviceWipeHost\(\) \{ return <AfterIdle name="DeviceWipeHost">/);
+    const layout = readFileSync(join(ROOT, 'app/(main)/[locale]/layout.tsx'), 'utf8');
+    expect(layout).toContain('DeferredDeviceWipeHost as DeviceWipeHost');
+    expect(layout).toMatch(/<\/AppLockGate>[\s\S]*\{!IS_LITE && <DeviceWipeHost \/>\}/);
   });
 
   it('leaves reading plugin and theme packages to the first install', () => {
@@ -123,7 +136,7 @@ describe('what a cold start imports', () => {
     for (const part of [
       'components/email/thread-conversation-view.tsx',
       'components/files/file-preview-modal.tsx',
-      'components/files/wopi-editor.tsx',
+      'components/documents/document-host.tsx',
       'components/keyboard-shortcuts-modal.tsx',
       'components/global-search/global-search-palette.tsx',
       'components/filters/quick-rule-dialogs.tsx',

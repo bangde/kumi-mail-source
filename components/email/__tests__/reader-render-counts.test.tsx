@@ -4,7 +4,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Email, Mailbox } from '@/lib/jmap/types';
 import { clearAllHooks } from '@/lib/plugin-hooks';
 import { useSettingsStore } from '@/stores/settings-store';
-import { writeFileSync } from 'node:fs';
 
 // What the reader costs on its hot paths, counted as CI's performance guard
 // counts it (scripts/perf-guard/perf-guard.spec.ts): React commits, and
@@ -79,7 +78,10 @@ function counter() {
   };
 }
 
-const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+// Fake timers, frames included: each step runs everything that was due in its
+// 30 ms, whatever the machine's load. On real timers a frame the reader asked
+// for while mounting could still be pending when the step being counted began.
+const settle = () => act(() => vi.advanceTimersByTimeAsync(30));
 
 function mount() {
   const c = counter();
@@ -105,18 +107,15 @@ function mount() {
   return { c, pane };
 }
 
-const measured: Record<string, { commits: number; renders: number }> = {};
-
 beforeEach(() => {
+  vi.useFakeTimers();
   clearAllHooks();
   device.isMobile = false;
   useSettingsStore.setState({ externalContentPolicy: 'ask', markAsReadDelay: -1 });
 });
 
 afterEach(() => {
-  // READER_RENDER_COUNTS_OUT: a file to write the counts to, for comparing two versions of the reader.
-  const out = process.env.READER_RENDER_COUNTS_OUT;
-  if (out) writeFileSync(out, JSON.stringify(measured));
+  vi.useRealTimers();
 });
 
 describe('reader commits and component renders', () => {
@@ -130,7 +129,6 @@ describe('reader commits and component renders', () => {
     await settle();
     view.rerender(pane(full('a')));
     await settle();
-    measured.open = { ...c.stats };
     expect(c.stats.commits).toBeLessThanOrEqual(4);
     expect(c.stats.renders).toBeLessThanOrEqual(219);
   });
@@ -145,7 +143,6 @@ describe('reader commits and component renders', () => {
     await settle();
     view.rerender(pane(full('b')));
     await settle();
-    measured.switch = { ...c.stats };
     expect(c.stats.commits).toBeLessThanOrEqual(3);
     expect(c.stats.renders).toBeLessThanOrEqual(219);
   });
@@ -159,9 +156,9 @@ describe('reader commits and component renders', () => {
     c.reset();
     fireEvent.click(load);
     await settle();
-    measured.remote = { ...c.stats };
     expect(c.stats.commits).toBeLessThanOrEqual(2);
-    expect(c.stats.renders).toBeLessThanOrEqual(73);
+    // The reply box is in the page from the first render, so it draws along.
+    expect(c.stats.renders).toBeLessThanOrEqual(75);
   });
 
   it('opening the phone action panel', async () => {
@@ -174,7 +171,6 @@ describe('reader commits and component renders', () => {
     c.reset();
     fireEvent.click(more);
     await settle();
-    measured.phonePanel = { ...c.stats };
     expect(c.stats.commits).toBeLessThanOrEqual(1);
     expect(c.stats.renders).toBeLessThanOrEqual(101);
   });

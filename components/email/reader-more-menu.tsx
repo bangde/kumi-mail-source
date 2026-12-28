@@ -17,11 +17,14 @@ import {
 import { useLocale } from "next-intl";
 import { type MessageActionTarget } from "@/components/plugins/plugin-actions";
 import { PluginPanelEntries } from "./reader-plugin-surfaces";
+import { ReaderPanelPhoneEntries, useReaderPanelPhoneProps } from "./plugin-detail-panel";
 import { RulesPanel } from "./rules-menu";
 import type { QuickRuleTarget } from "@/lib/filters/quick-rule-target";
 
 interface ReaderMoreMenuProps {
   menu: UseContextMenuReturn<null>;
+  /** The short menu a row has, the rest one level down, instead of the ⋮'s whole list. */
+  asRow?: boolean;
   options: MessageActionOptions;
   label: string;
   mailboxes: Mailbox[];
@@ -35,7 +38,7 @@ interface ReaderMoreMenuProps {
 }
 
 /** The reader's ⋮ on a desktop: the row's context menu, anchored to the button (R6). */
-export function ReaderMoreMenu({ menu, options, label, mailboxes, moveHeading, selectedMailbox, onMoveToMailbox, onSetTag, pluginEntries }: ReaderMoreMenuProps) {
+export function ReaderMoreMenu({ menu, asRow = false, options, label, mailboxes, moveHeading, selectedMailbox, onMoveToMailbox, onSetTag, pluginEntries }: ReaderMoreMenuProps) {
   const { email } = options;
   const { ownTarget, copyTargets, copyToAccount } = useCopyToAccount(email, true);
   return (
@@ -53,6 +56,7 @@ export function ReaderMoreMenu({ menu, options, label, mailboxes, moveHeading, s
       currentMailboxRole={options.currentMailboxRole}
       onReply={options.onReply}
       onReplyAll={options.onReplyAll}
+      onReplyWithAttachments={options.onReplyWithAttachments}
       onForward={options.onForward}
       onForwardAsAttachment={options.onForwardAsAttachment}
       onEditDraft={options.onEditDraft}
@@ -79,7 +83,9 @@ export function ReaderMoreMenu({ menu, options, label, mailboxes, moveHeading, s
       onOpenInWindow={options.onOpenInWindow}
       omit={options.omit}
       views={options.views}
-      extras={options.extras}
+      // A row's menu brings the team's actions itself.
+      extras={asRow ? options.extras?.filter((entry) => entry.kind !== "separator" && entry.key === "extra:team_note") : options.extras}
+      rowMenu={asRow}
       rowPlugins={false}
       extraEntries={pluginEntries}
     />
@@ -131,6 +137,7 @@ export function ReaderMorePanelBody({
   const { email } = options;
   const locale = useLocale();
   const { tagColor } = useKeywordFormat(tagScope);
+  const readerPanelProps = useReaderPanelPhoneProps();
   const { ownTarget, copyTargets, copyToAccount } = useCopyToAccount(email, true);
   // A copy into the message's own login: the folders Move offers (#1888).
   const ownCopy = ownTarget && !moveMenuIsEmpty(moveModel) ? ownTarget : null;
@@ -245,6 +252,8 @@ export function ReaderMorePanelBody({
         mailboxRole={options.currentMailboxRole ?? null}
         onRan={close}
       />
+      {/* Plugins' panels beside the message, which open over the screen here. */}
+      {readerPanelProps && <ReaderPanelPhoneEntries props={readerPanelProps} onRan={close} />}
     </>
   );
 }

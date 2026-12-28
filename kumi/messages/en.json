@@ -22,6 +22,11 @@
     "tip_sidebar_apps": "{apps} are in the bar at the top"
   },
   "admin": {
+    "logs": {
+      "action_kumi_ai_settings": "AI providers changed",
+      "action_kumi_ai_key_saved": "AI provider key saved",
+      "action_kumi_ai_key_removed": "AI provider key removed"
+    },
     "nav": {
       "labels": {
         "ai-providers": "AI providers"
@@ -31,7 +36,7 @@
       },
       "sections": {
         "ai-providers": {
-          "switch": "AI assistant",
+          "switch": "Janet",
           "providers": "Providers",
           "compare": "Compare",
           "companies": "Companies",

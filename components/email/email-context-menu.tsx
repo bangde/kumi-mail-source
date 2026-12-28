@@ -9,27 +9,39 @@ import { useEmailTagScope, type TagScope } from "@/hooks/use-account-tags";
 import { Email, Mailbox } from "@/lib/jmap/types";
 import {
   ContextMenu,
+  ContextMenuCheckItem,
+  ContextMenuIconRow,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuSubMenu,
   ContextMenuHeader,
 } from "@/components/ui/context-menu";
+import { MoreActionsSubMenu } from "@/components/ui/more-actions-submenu";
+import { useDeviceDetection } from "@/hooks/use-media-query";
+import { useAuthStore } from "@/stores/auth-store";
+import { useSettingsStore } from "@/stores/settings-store";
+import { toast } from "@/stores/toast-store";
+import { FLAG_COLORS, FLAG_COLOR_STAR_CLASS, flagColorChanges, flagColorOf, type FlagColor } from "@/lib/flag-colors";
+import { cn } from "@/lib/cn";
 import { PluginSlot } from "@/components/plugins/plugin-slot";
 import { PluginActions, useMessageActionTarget, usePluginActions, useRowActionTarget } from "@/components/plugins/plugin-actions";
+import { usePluginSlotOffers } from "@/hooks/use-plugin-slot-offers";
 import { usePluginRowBadges } from "@/components/email/plugin-row-badges";
-import { MoreVertical } from "@/components/icons";
-import { rowMenuSections, useMessageActionList, useSelectionActionList, type MessageActionEntry, type MessageActionKey } from "./message-actions";
+import { Palette, Star } from "@/components/icons";
+import { rowMenuSections, tidySeparators, useMessageActionList, useSelectionActionList, type MessageActionEntry, type MessageActionKey } from "./message-actions";
 import { restoreTarget, restoreTargetForAll } from "@/lib/trash-origin";
 import { resolveMoveOwnerAccountId } from "@/lib/move-targets";
 import { buildMoveMenu, type MoveMenuModel } from "@/lib/move-menu";
 import { MoveFolderList, moveMenuIsEmpty, useMoveMenu } from "./move-target-list";
 import { useChooseMoveFolder } from "./move-to-dialog";
+import { pointAnchorRect } from "@/components/ui/anchored-popover";
 import { useMessageActionShortcut } from "./message-action-shortcuts";
 import { useConnectionState } from "@/hooks/use-connection-state";
-import { getEmailTagIds } from "@/lib/thread-utils";
+import { emailKeyFor, getEmailTagIds } from "@/lib/thread-utils";
 import { TagPicker } from "./tag-picker";
 import { RulesContextList, RulesContextSubMenu } from "./rules-menu";
 import { useTeamActions } from "@/components/team-mailboxes/team-actions";
+import { useEmailStoreApi } from "@/hooks/use-email-store-api";
 
 interface Position {
   x: number;
@@ -76,6 +88,7 @@ interface EmailContextMenuProps {
   // Single email actions
   onReply?: () => void;
   onReplyAll?: () => void;
+  onReplyWithAttachments?: (all: boolean) => void;
   onForward?: () => void;
   onForwardAsAttachment?: () => void;
   /** Mountain View: search for the mail this sender has sent. */
@@ -140,6 +153,8 @@ interface EmailContextMenuProps {
   copyOwn?: { accountId: string; label: string } | null;
   onCopyToAccount?: (accountId: string, mailboxId: string) => void;
   onBatchForwardAsAttachment?: () => void;
+  /** Tabs only: opens the message in a tab, in this pane or in the one beside it (single message). */
+  onOpenInTab?: (side: boolean) => void;
   /** Opens the message in its own window (single message). */
   onOpenInWindow?: () => void;
   /** Save the message as .eml, print it, show its source (single message). */
@@ -176,6 +191,17 @@ const CHANGES_MAIL = new Set<MessageActionKey>([
   "reschedule", "cancel_send", "cancel_and_edit", "restore",
 ]);
 
+/** The row of icons on top of a message's or a selection's menu (messageMenuIcons), in its order. */
+const ICON_ROW: readonly MessageActionKey[] = ["read", "reply", "archive", "spam", "delete"];
+
+/** The flag color picker's icons: the star in each color. */
+const FLAG_COLOR_ICONS = Object.fromEntries(FLAG_COLORS.map((color) => [
+  color,
+  function FlagColorStar({ className }: { className?: string }) {
+    return <Star className={cn(className, FLAG_COLOR_STAR_CLASS[color])} />;
+  },
+])) as Record<FlagColor, React.ComponentType<{ className?: string }>>;
+
 export function EmailContextMenu({
   email,
   position,
@@ -195,6 +221,7 @@ export function EmailContextMenu({
   ruleEmails,
   onReply,
   onReplyAll,
+  onReplyWithAttachments,
   onForward,
   onForwardAsAttachment,
   onFindFromSender,
@@ -233,6 +260,7 @@ export function EmailContextMenu({
   copyTargets,
   copyOwn,
   onCopyToAccount,
+  onOpenInTab,
   onOpenInWindow,
   onExport,
   onPrint,
@@ -246,6 +274,7 @@ export function EmailContextMenu({
   rowMenu = false,
   section = "all",
 }: EmailContextMenuProps) {
+  const emailStore = useEmailStoreApi();
   const t = useTranslations("context_menu");
   const tViewer = useTranslations("email_viewer");
   const shortcutOf = useMessageActionShortcut();
@@ -254,6 +283,10 @@ export function EmailContextMenu({
   // copies to another account always need the server.
   const { offline, canChangeMail } = useConnectionState();
   const tMenu = useTranslations("menuAudit");
+  const tFlag = useTranslations("flag_colors");
+  const tNotifications = useTranslations("notifications");
+  const client = useAuthStore((state) => state.client);
+  const patchEmailKeywords = useEmailStore((state) => state.patchEmailKeywords);
   const isUnread = unread ?? !email.keywords?.$seen;
   const currentTagIds = tagIds ?? getEmailTagIds(email.keywords);
   // The row's account names its tags; a selection uses batchTagScope.
@@ -302,7 +335,7 @@ export function EmailContextMenu({
       model={moveModel}
       onPick={(mailboxId) => handleAction(() => onPick?.(mailboxId))}
       onChooseFolder={chooseMoveFolder && onPick
-        ? () => handleAction(() => chooseMoveFolder({ emails: movedEmails, onMove: onPick }))
+        ? () => handleAction(() => chooseMoveFolder({ emails: movedEmails, onMove: onPick, anchorRect: pointAnchorRect(position.x, position.y) }))
         : undefined}
     />
   );
@@ -323,11 +356,11 @@ export function EmailContextMenu({
     onClose();
   };
 
-  // In Trash: back to the folder it came from, or its account's Inbox.
+  // In Trash: back to the folder it came from, or its account's Drafts, Sent or Inbox.
   const inTrash = currentMailboxRole === "trash";
-  const restoreTo = inTrash && onMoveToMailbox ? restoreTarget(email, mailboxes, selectedMailbox) : undefined;
+  const restoreTo = inTrash && onMoveToMailbox ? restoreTarget(emailStore.getState, email, mailboxes, selectedMailbox) : undefined;
   const batchRestoreTo = inTrash && onBatchMoveToMailbox && showBatchActions
-    ? restoreTargetForAll(batchEmails ?? [], mailboxes, selectedMailbox)
+    ? restoreTargetForAll(emailStore.getState, batchEmails ?? [], mailboxes, selectedMailbox)
     : undefined;
   // In Archive: back to the Inbox in Archive's place (mail-p3-4).
   const inboxTo = onMoveToMailbox ? archiveInboxTarget(mailboxes, selectedMailbox) : undefined;
@@ -345,6 +378,7 @@ export function EmailContextMenu({
     canCopyToAccount: canCopy,
     onReply,
     onReplyAll,
+    onReplyWithAttachments,
     onForward,
     onForwardAsAttachment,
     onEditDraft,
@@ -363,6 +397,7 @@ export function EmailContextMenu({
     onRescheduleScheduled,
     onCancelScheduledForEdit,
     onCancelScheduledSend,
+    onOpenInTab,
     onOpenInWindow,
     onExport,
     onPrint,
@@ -484,7 +519,31 @@ export function EmailContextMenu({
     }
   };
 
-  const renderEntries = (entries: MessageActionEntry[], keyPrefix = "", batch = false) => entries.map((entry, index) => {
+  // A starred message's flag color (RFC 9979), under Unstar: the star and
+  // exactly that color's bits, in the message's own account.
+  const flagColor = flagColorOf(email.keywords);
+  const flagColorMenu = email.keywords?.$flagged && client ? (
+    <ContextMenuSubMenu key="flag-color" icon={Palette} label={tFlag("menu")} testId="ctx-flag-color" disabled={!canChangeMail}>
+      {FLAG_COLORS.map((color) => (
+        <ContextMenuCheckItem
+          key={color}
+          kind="radio"
+          icon={FLAG_COLOR_ICONS[color]}
+          label={tFlag(color)}
+          checked={color === flagColor}
+          testId={`ctx-flag-color-${color}`}
+          onClick={() => handleAction(() => {
+            patchEmailKeywords(client, email.id, flagColorChanges(color), emailKeyFor(email)).catch((error) => {
+              console.error("Failed to set the flag color:", error);
+              toast.error(tNotifications("error_updating"));
+            });
+          })}
+        />
+      ))}
+    </ContextMenuSubMenu>
+  ) : null;
+
+  const renderEntry = (entry: MessageActionEntry, index: number, keyPrefix: string, batch: boolean, iconOnly = false) => {
     if (entry.kind === "separator") return <ContextMenuSeparator key={`${keyPrefix}sep-${index}`} />;
     if (entry.kind === "submenu") return renderSubmenu(entry, batch);
     // Mark as read shows Shift+I, Mark as unread U.
@@ -497,12 +556,34 @@ export function EmailContextMenu({
         testId={entry.testId}
         disabled={entry.disabled || (!canChangeMail && CHANGES_MAIL.has(entry.key))}
         destructive={entry.destructive}
+        iconOnly={iconOnly ? entry.key : undefined}
         // S stars the open message only, not a selection.
-        shortcut={batch && entry.key === "star" ? undefined : shortcutOf(entry.key, unread)}
+        shortcut={batch && entry.key === "star" ? undefined : shortcutOf(entry.key, unread, entry.testId === "ctx-not-spam")}
         onClick={() => handleAction(entry.run)}
       />
     );
+  };
+  const renderEntries = (entries: MessageActionEntry[], keyPrefix = "", batch = false) => entries.flatMap((entry, index) => {
+    const node = renderEntry(entry, index, keyPrefix, batch);
+    return entry.kind === "item" && entry.key === "star" && !batch && flagColorMenu ? [node, flagColorMenu] : [node];
   });
+
+  // The menu's top level, with its main actions as icons above the lines where that is switched on.
+  const iconsOn = useSettingsStore((state) => state.messageMenuIcons);
+  const { isMobile } = useDeviceDetection();
+  const renderTop = (entries: MessageActionEntry[], batch: boolean) => {
+    const icons = iconsOn && !isMobile && !isScheduled
+      ? ICON_ROW.flatMap((key) => entries.filter((entry) => entry.kind === "item" && entry.key === key))
+      : [];
+    if (icons.length === 0) return renderEntries(entries, "", batch);
+    return (
+      <>
+        <ContextMenuIconRow>{icons.map((entry, index) => renderEntry(entry, index, "icon-", batch, true))}</ContextMenuIconRow>
+        <ContextMenuSeparator />
+        {renderEntries(tidySeparators(entries.filter((entry) => !icons.includes(entry))), "", batch)}
+      </>
+    );
+  };
 
   // Plugins' entries: under "More actions" in a row's or a selection's menu,
   // at the end of the reader's ⋮ (which is that "more" already).
@@ -512,13 +593,15 @@ export function EmailContextMenu({
       <PluginSlot name="context-menu-email" />
     </>
   );
-  const moreMenu = (entries: MessageActionEntry[], batch: boolean) => (
+  const hasSlotEntries = usePluginSlotOffers("context-menu-email").length > 0;
+  const hasPluginEntries = hasSlotEntries || (rowPlugins && !!rowPluginBlock);
+  const moreMenu = (entries: MessageActionEntry[], batch: boolean) => (entries.length > 0 || hasPluginEntries) && (
     <>
       <ContextMenuSeparator />
-      <ContextMenuSubMenu icon={MoreVertical} label={tViewer("more_actions")} testId="ctx-more">
+      <MoreActionsSubMenu>
         {renderEntries(entries, "more-", batch)}
         {pluginEntries}
-      </ContextMenuSubMenu>
+      </MoreActionsSubMenu>
     </>
   );
 
@@ -534,8 +617,9 @@ export function EmailContextMenu({
     ) : (
       <>
         <ContextMenuHeader>{t("items_selected", { count: selectedCount })}</ContextMenuHeader>
-        {renderEntries(selectionLists.top, "", true)}
+        {renderTop(selectionLists.top, true)}
         {moreMenu(selectionLists.more, true)}
+        {extraEntries}
       </>
     );
   } else if (rowMenu) {
@@ -543,7 +627,7 @@ export function EmailContextMenu({
     const { top, more } = rowMenuSections(singleEntries);
     body = (
       <>
-        {renderEntries(top)}
+        {renderTop(top, false)}
         {moreMenu(more, false)}
         {extraEntries}
       </>

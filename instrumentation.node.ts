@@ -1,22 +1,34 @@
 import { readFileSync } from "fs";
 import { configManager } from "./lib/admin/config-manager";
+import { waitForReadableAdminConfig } from "./lib/admin/config-readable";
+import { IS_DESKTOP_BUILD } from "./lib/desktop/flag";
 import { initAdminPassword } from "./lib/admin/password";
 import { detectSetupState } from "./lib/setup/state";
 import { ensureSetupToken } from "./lib/setup/token";
 import { ensureSessionSecret } from "./lib/auth/session-secret";
-import { bootState, getStore, sharedStoreUrl } from "./lib/shared-store";
+import { bootState, getStore, localBootState, setLocalBootState, sharedStoreUrl } from "./lib/shared-store";
 import { bootSharedMode } from "./lib/shared-store/boot";
 import { importLocalData } from "./lib/shared-store/import";
 import { exportSharedData } from "./lib/shared-store/export";
 import { logger, isJsonLogFormat } from "./lib/logger";
 import { installBodyBudget } from "./lib/security/request-body-budget";
 import { errorMessage } from "./lib/error-message";
+import { unsafeNodeVersion } from "./lib/node-version";
+import { envFlag, reportEnvSwitches } from "@/lib/env-flag";
+import { CONFIG_ENV_MAP } from "./lib/admin/types";
 
 const pkg = JSON.parse(
   readFileSync(`${process.cwd()}/package.json`, "utf-8")
 );
 const current: string = pkg.version ?? "0.0.0";
 logger.info(`Bulwark Webmail v${current}`, { version: current });
+const unsafeNode = unsafeNodeVersion();
+if (unsafeNode) {
+  logger.error(
+    `Node.js ${unsafeNode} has a serious security hole (CVE-2026-143945): a request from outside can crash this server or run code on it. ` +
+    "Update Node.js to 26.15.1 or later, or use Node.js 24, and restart Bulwark.",
+  );
+}
 
 // Prometheus metrics, only with METRICS_TOKEN(_FILE): count every request
 // from the first one on. https://bulwarkmail.org/docs/deployment/monitoring#metrics
@@ -33,15 +45,22 @@ installBodyBudget();
 // With REDIS_URL every replica shares one store (#1066). Without it,
 // everything below runs exactly as it always has.
 const shared = sharedStoreUrl() !== null;
+// /api/ready answers 503 until the admin boot below is done (shared mode
+// has its own boot state).
+if (!shared) setLocalBootState("starting");
 
 async function loadAdmin(): Promise<void> {
+  // The desktop app has no admin who could repair the files.
+  if (!IS_DESKTOP_BUILD) await waitForReadableAdminConfig();
   await configManager.load();
   await initAdminPassword();
 }
 
+reportEnvSwitches(Object.values(CONFIG_ENV_MAP).flatMap((m) => (m.type === "boolean" && m.envVar ? [m.envVar] : [])));
+
 // SHARED_STORE_EXPORT=1 with REDIS_URL: write the store back into the data
 // dirs (the way back to one instance), then exit instead of serving.
-const exportOnly = shared && process.env.SHARED_STORE_EXPORT === "1";
+const exportOnly = shared && envFlag("SHARED_STORE_EXPORT") === true;
 
 async function exportAndExit(): Promise<never> {
   const store = getStore();
@@ -104,6 +123,12 @@ Promise.resolve()
         logger.warn("Failed to generate a session secret", { error: errorMessage(err) });
       }
     }
+    // App passwords made for phones that never picked them up: the module
+    // knows how to delete them, and the ones a restart interrupted go on.
+    void import("./lib/auth/pair-grant")
+      .then(() => import("./lib/auth/pairing-store"))
+      .then(({ resumePairingCleanup }) => resumePairingCleanup())
+      .catch((err) => logger.warn("Could not pick up the clean-up of unused app passwords", { error: errorMessage(err) }));
     // If we're in bootstrap state (no JMAP_SERVER_URL env and no
     // setupComplete in config.json), generate/refresh the setup token and
     // print it to the logs so the operator can complete the web wizard
@@ -130,6 +155,7 @@ Promise.resolve()
         logger.warn("Failed to issue setup token", { error: errorMessage(err) });
       }
     }
+    if (!shared) setLocalBootState("done");
   })
   .then(async () => {
     // Anonymous telemetry, off by default. Admins turn it on in the admin UI
@@ -151,7 +177,7 @@ Promise.resolve()
     const license = await import("./lib/license");
     // All run on one replica of the deployment, the scheduler leader
     // (#1066); a single instance always leads.
-    const { startSchedulerLeader } = await import("./lib/scheduler-leader");
+    const { startSchedulerLeader, stopSchedulerLeader } = await import("./lib/scheduler-leader");
     await startSchedulerLeader([
       { name: "telemetry", start: startScheduler, stop: stopScheduler },
       { name: "telemetry-errors", start: instantErrors.startInstantErrors, stop: instantErrors.stopInstantErrors },
@@ -161,10 +187,18 @@ Promise.resolve()
         ? []
         : [{ name: "license", start: license.startScheduler, stop: license.stopScheduler }]),
     ]);
+    // On SIGTERM (an update swapping the container, a rollout) the jobs stop
+    // and the lease goes to another replica; Next's own handler still exits.
+    const { stopOnTerminate } = await import("./lib/server/stop-on-terminate");
+    stopOnTerminate(() => {
+      logger.info("Stopping scheduled jobs for shutdown");
+      return stopSchedulerLeader();
+    });
     if (process.env.NEXT_PUBLIC_BULWARK_DESKTOP === "1") {
       (await import("./lib/desktop/server-links")).installDesktopServerLinks();
     }
   })
   .catch((err) => {
     logger.warn("Admin dashboard init skipped", { error: errorMessage(err) });
+    if (!shared && localBootState() === "starting") setLocalBootState("failed");
   });

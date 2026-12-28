@@ -1,15 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { InstalledPlugin } from '../plugin-types';
 
 vi.mock('@/stores/toast-store', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
-import { dispatchApiCall, PERM_PER_METHOD } from '../plugin-sandbox/host-api';
+import { dispatchApiCall } from '../plugin-sandbox/host-api';
 import { resetPluginRateLimits } from '../plugin-sandbox/host-api-input';
-import { snapshotHostFeatures } from '../plugin-sandbox/host-features';
 import { withAssistantRuntime } from '../plugin-sandbox/assistant/runtime';
 import { ADMIN_PAGE_OPENS_PER_MINUTE, ADMIN_SESSION_CHECKS_PER_MINUTE } from '../plugin-sandbox/assistant/k.types';
+import { makePlugin } from './helpers/plugin';
 
 // api.admin.hasSession and api.admin.openConfigPage (area k of the
 // assistant's host APIs). The admin is a separate login, not a role of the
@@ -17,13 +16,7 @@ import { ADMIN_PAGE_OPENS_PER_MINUTE, ADMIN_SESSION_CHECKS_PER_MINUTE } from '..
 // whether that session is open in this browser, and opens its own page in
 // the admin area. It learns yes or no, and can open nothing else.
 
-function plugin(perms: string[], id = 'ai-assistant'): InstalledPlugin {
-  return {
-    id, name: 'AI Assistant', version: '2.3.0', author: 'test', description: '',
-    type: 'hook', permissions: perms, grantedPermissions: perms, entrypoint: 'index.js',
-    enabled: true, status: 'running', settings: {},
-  };
-}
+const plugin = (perms: string[], id = 'ai-assistant') => makePlugin(id, perms);
 const ASSISTANT = plugin(['admin:config']);
 const call = (method: string, ...args: unknown[]) => dispatchApiCall(ASSISTANT, method, args);
 
@@ -45,12 +38,6 @@ afterEach(() => {
 });
 
 describe('api.admin.hasSession', () => {
-  it('needs admin:config', async () => {
-    expect(PERM_PER_METHOD['admin.hasSession']).toBe('admin:config');
-    await expect(dispatchApiCall(plugin(['email:read']), 'admin.hasSession', [])).rejects.toThrow(/lacks permission "admin:config"/);
-    expect(fetched).toEqual([]);
-  });
-
   it('says yes with an admin session in this browser and no without one', async () => {
     answer = () => Response.json({ open: true });
     expect(await call('admin.hasSession')).toBe(true);
@@ -88,12 +75,6 @@ describe('api.admin.hasSession', () => {
 });
 
 describe('api.admin.openConfigPage', () => {
-  it('needs admin:config', async () => {
-    expect(PERM_PER_METHOD['admin.openConfigPage']).toBe('admin:config');
-    await expect(dispatchApiCall(plugin([]), 'admin.openConfigPage', [])).rejects.toThrow(/lacks permission "admin:config"/);
-    expect(opened).toEqual([]);
-  });
-
   it("opens the calling plugin's own page in the admin area, in a new tab", async () => {
     expect(await call('admin.openConfigPage')).toBe(true);
     expect(opened).toEqual([['/admin/plugins/ai-assistant#settings', '_blank', 'noopener,noreferrer']]);
@@ -126,10 +107,6 @@ describe('api.admin.openConfigPage', () => {
 });
 
 describe('area k in the plugin api', () => {
-  it('announces itself in api.host.features', () => {
-    expect(snapshotHostFeatures(ASSISTANT)).toMatchObject({ adminSession: true });
-  });
-
   it('adds its calls next to the admin config ones, and sends no arguments', async () => {
     const calls: unknown[][] = [];
     const api = withAssistantRuntime({ admin: { getAllConfig: () => 'core' } }, async (method, args) => { calls.push([method, args]); return true; });

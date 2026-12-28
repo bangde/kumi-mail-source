@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import type { Email, Mailbox } from '@/lib/jmap/types';
 import type { TeamRef } from '@/lib/team-mailboxes/team';
+import './helpers/noop-resize-observer';
 
 // The reader in a team mailbox: a Note button next to Forward, the notes
 // after the message, the line above it, and the field at the end. Nothing
@@ -16,8 +17,6 @@ vi.mock('@/components/tour/tour-provider', () => ({
   useTour: () => ({ activeTour: null, startTour: vi.fn(), endTour: vi.fn(), registerStep: vi.fn() }),
 }));
 vi.mock('@/components/plugins/plugin-slot', () => ({ PluginSlot: () => null }));
-class NoopResizeObserver { observe() {} unobserve() {} disconnect() {} }
-vi.stubGlobal('ResizeObserver', NoopResizeObserver);
 
 const ref: TeamRef = { key: 'login|g', loginId: 'login', accountId: 'g', groupAddress: 'tm-team@example.org' };
 let inTeam = true;
@@ -83,6 +82,18 @@ describe('the reader in a team mailbox', () => {
     expect(areas).toHaveLength(1);
     expect(box.contains(areas[0])).toBe(true);
     expect(box.firstElementChild).toBe(areas[0]);
+  });
+
+  it('docks the note line in the reply box while the body still loads, the reply row held invisible', () => {
+    seed();
+    const loading = { ...email, htmlBody: [{ partId: '1', type: 'text/html' }], bodyValues: {} } as unknown as Email;
+    render(<EmailViewer email={loading} isLoading={false} mailboxes={mailboxes} selectedMailbox="g:inbox" currentMailboxRole="inbox" onDelete={() => {}} onQuickReply={async () => true} />);
+    const box = document.querySelector('[data-quick-reply-box]') as HTMLElement;
+    expect(box).toBeTruthy();
+    const areas = document.querySelectorAll('[data-team-note-area]');
+    expect(areas).toHaveLength(1);
+    expect(box.firstElementChild).toBe(areas[0]);
+    expect(box.closest('[data-quick-reply-waiting]')).toBeTruthy();
   });
 
   it('shows none of it outside a team mailbox', () => {

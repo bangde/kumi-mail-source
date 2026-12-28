@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { PROVIDERS, type ProviderId } from '@/lib/kumi/assistant/catalog';
 import type { AiSettings, CompanyRule } from '@/lib/kumi/assistant/settings';
+import { COUNTRIES, countryName } from './countries';
+import { CompanyCountries } from './country-picker';
 import { ListInput } from './list-input';
 import { WHY } from './types';
 
@@ -16,10 +18,7 @@ type Rule = Pick<CompanyRule, 'countries' | 'allowed'>;
 function RuleFields({ name, rule, settings, onChange }: { name: string; rule: Rule; settings: AiSettings; onChange: (rule: Partial<Rule>) => void }) {
   return (
     <>
-      <label className="block space-y-1 text-sm">
-        <span className="text-foreground">Countries it is registered in, run from or mostly owned from</span>
-        <ListInput value={rule.countries} onChange={(countries) => onChange({ countries })} ariaLabel={`${name}: countries`} placeholder="TH, HK" className="w-full" upper />
-      </label>
+      <CompanyCountries name={name || 'this company'} value={rule.countries} onChange={(countries) => onChange({ countries })} />
       <fieldset className="space-y-1">
         <legend className="text-sm text-foreground">May use</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-2">
@@ -34,7 +33,7 @@ function RuleFields({ name, rule, settings, onChange }: { name: string; rule: Ru
                   onChange={(e) => onChange({ allowed: e.target.checked ? [...rule.allowed, id] : rule.allowed.filter((a) => a !== id) })}
                 />
                 {PROVIDERS[id].name}
-                {barred.length > 0 && <Badge tone="warning">Not for {barred.join(', ')}</Badge>}
+                {barred.length > 0 && <Badge tone="warning" className="whitespace-normal">Not for {barred.map(countryName).join(', ')}</Badge>}
               </label>
             );
           })}
@@ -98,13 +97,18 @@ export function CheckUser({ ask, dirty, location }: { ask: (body: Record<string,
   return (
     <div className="space-y-3">
       <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void check(); }}>
-        <input type="email" value={user} onChange={(e) => setUser(e.target.value)} aria-label="Mailbox" placeholder="ann@acme.com" className={cn(inputClass, 'w-full sm:w-64')} />
-        {location && <input value={country} maxLength={2} onChange={(e) => setCountry(e.target.value.toUpperCase())} aria-label="Country the user is in" placeholder="TH" className={cn(inputClass, 'w-16')} />}
+        <input type="email" value={user} onChange={(e) => { setUser(e.target.value); setFound(null); }} aria-label="Mailbox" placeholder="ann@acme.com" className={cn(inputClass, 'w-full sm:w-64')} />
+        {location && (
+          <select value={country} onChange={(e) => { setCountry(e.target.value); setFound(null); }} aria-label="Country the user is in" className={cn(inputClass, 'w-full sm:w-56')}>
+            <option value="">Country the user is in</option>
+            {COUNTRIES.map((code) => <option key={code} value={code}>{countryName(code)}</option>)}
+          </select>
+        )}
         <Button type="submit" size="sm" variant="outline" disabled={!user.trim() || dirty}>Check</Button>
         {dirty && <span className={noteClass}>Save your changes first.</span>}
       </form>
       {error && <p className="text-sm text-destructive">{error}</p>}
-      {found && (
+      {found && !dirty && (
         <div role="status" className="space-y-2 text-sm">
           <p className="text-foreground">
             {found.company ?? 'Everyone else'}:{' '}

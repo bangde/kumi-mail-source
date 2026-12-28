@@ -111,6 +111,7 @@ describe('proxy origin gate', () => {
 describe('handler origin gate', () => {
   const HANDLERS: Array<[string, 'POST' | 'DELETE']> = [
     ['@/app/api/account/stalwart/jmap/route', 'POST'],
+    ['@/app/api/account/stalwart/turn-off-two-step/route', 'POST'],
     ['@/app/api/settings/route', 'POST'],
     ['@/app/api/settings/route', 'DELETE'],
     ['@/app/api/wopi/launch/route', 'POST'],
@@ -118,7 +119,6 @@ describe('handler origin gate', () => {
     ['@/app/api/fetch-ical/route', 'POST'],
     ['@/app/api/translate/route', 'POST'],
     ['@/app/api/caldav/discover/route', 'POST'],
-    ['@/app/api/calendar-agenda/route', 'POST'],
     ['@/app/api/webdav/route', 'POST'],
   ];
 

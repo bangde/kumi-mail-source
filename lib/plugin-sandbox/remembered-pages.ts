@@ -17,6 +17,10 @@
 import { preloadIcons } from '@/components/icons/named';
 import type { InstalledPlugin } from '../plugin-types';
 import { allPages, checkPages, dropRememberedPages, isRememberedOnly, showRememberedPages, type PluginPage } from './pages';
+import { isString, readStoredList } from '@/lib/stored-record';
+import { displayName } from './plugin-display';
+import { bundleOf, readBundleRecord, type PluginKey } from './bundle-record';
+import { graceTimers } from './grace-timers';
 
 const PAGES_KEY_PREFIX = 'plugin-pages:';
 /** The plugins in the order the rail listed them last (they come in as they start). */
@@ -28,16 +32,6 @@ const ORDER_KEY = 'plugin-pages-order';
  * activate(); some first ask their own service.
  */
 export const REMEMBERED_PAGES_GRACE_MS = 15_000;
-
-type PluginKey = Pick<InstalledPlugin, 'id' | 'version' | 'bundleHash'>;
-
-const normalHash = (hash: string | null | undefined) => (hash ?? '').replace(/^"|"$/g, '').trim().toLowerCase();
-
-/** Which bundle a record is for: its hash, or its version for an older record without one. */
-function bundleOf(plugin: PluginKey): { hash: string } | { version: string } {
-  const hash = normalHash(plugin.bundleHash);
-  return hash ? { hash } : { version: plugin.version };
-}
 
 /** Called for every `ui.setPages` the host accepted. */
 export function rememberPages(plugin: PluginKey, pages: readonly PluginPage[]): void {
@@ -57,32 +51,26 @@ export function rememberPages(plugin: PluginKey, pages: readonly PluginPage[]): 
 
 /** The pages this bundle of the plugin declared last time, or null. */
 export function rememberedPagesOf(plugin: PluginKey): PluginPage[] | null {
-  try {
-    const raw = localStorage.getItem(PAGES_KEY_PREFIX + plugin.id);
-    if (!raw) return null;
-    const rec = JSON.parse(raw) as { hash?: unknown; version?: unknown; pages?: unknown };
-    const want = bundleOf(plugin);
-    const same = 'hash' in want ? rec.hash === want.hash : rec.version === want.version;
-    if (!same) return null;
-    const pages = checkPages(rec.pages);
+  return readBundleRecord(() => localStorage.getItem(PAGES_KEY_PREFIX + plugin.id), bundleOf(plugin), (record) => {
+    const pages = checkPages(record.pages);
     return pages.length > 0 ? pages : null;
-  } catch {
-    return null;
-  }
+  });
 }
 
 export function forgetRememberedPages(pluginId: string): void {
-  try { localStorage.removeItem(PAGES_KEY_PREFIX + pluginId); } catch { /* ignore */ }
+  try {
+    localStorage.removeItem(PAGES_KEY_PREFIX + pluginId);
+    // Its place in the rail's order goes too.
+    const order = rememberedOrder();
+    if (order.includes(pluginId)) {
+      const rest = order.filter((id) => id !== pluginId);
+      if (rest.length > 0) localStorage.setItem(ORDER_KEY, JSON.stringify(rest));
+      else localStorage.removeItem(ORDER_KEY);
+    }
+  } catch { /* ignore */ }
 }
 
-function rememberedOrder(): string[] {
-  try {
-    const order: unknown = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]');
-    return Array.isArray(order) ? order.filter((id): id is string => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
-}
+const rememberedOrder = () => readStoredList(ORDER_KEY, isString);
 
 /**
  * Draws the remembered pages of the plugins that are on, before any of them
@@ -99,7 +87,7 @@ export function showRememberedPagesOf(plugins: readonly InstalledPlugin[]): void
     if (!plugin.enabled || plugin.status === 'error') continue;
     const pages = rememberedPagesOf(plugin);
     if (!pages) continue;
-    showRememberedPages(plugin.id, plugin.name, pages);
+    showRememberedPages(plugin.id, displayName(plugin), pages);
     for (const page of pages) if (page.icon) icons.push(page.icon);
   }
   // An icon outside the curated set waits for the whole set: start it now, so
@@ -107,7 +95,7 @@ export function showRememberedPagesOf(plugins: readonly InstalledPlugin[]): void
   if (icons.length > 0) preloadIcons(icons);
 }
 
-const graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const grace = graceTimers(REMEMBERED_PAGES_GRACE_MS);
 
 /**
  * Once the plugins have started: a plugin that is not running takes its
@@ -115,16 +103,5 @@ const graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
  * yet has REMEMBERED_PAGES_GRACE_MS to do so.
  */
 export function settleRememberedPages(plugins: readonly Pick<InstalledPlugin, 'id' | 'status'>[]): void {
-  for (const plugin of plugins) {
-    if (!isRememberedOnly(plugin.id)) continue;
-    if (plugin.status !== 'running') {
-      dropRememberedPages(plugin.id);
-      continue;
-    }
-    clearTimeout(graceTimers.get(plugin.id));
-    graceTimers.set(plugin.id, setTimeout(() => {
-      graceTimers.delete(plugin.id);
-      dropRememberedPages(plugin.id);
-    }, REMEMBERED_PAGES_GRACE_MS));
-  }
+  grace.settle(plugins, isRememberedOnly, dropRememberedPages);
 }

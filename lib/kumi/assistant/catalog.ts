@@ -11,6 +11,8 @@ export interface ModelInfo {
   /** US dollars per million tokens, list price. */
   input: number;
   output: number;
+  /** A price change the provider has announced; it counts from the start of that day, UTC. */
+  change?: { on: string; input: number; output: number };
 }
 
 export interface ProviderInfo {
@@ -20,6 +22,8 @@ export interface ProviderInfo {
   company: string;
   /** Suggestions; the first is the default. The page can load the provider's own list. */
   models: readonly ModelInfo[];
+  /** The provider has no list to load with a key. */
+  noList?: true;
   /** Where a key is made. */
   keyUrl: string;
   /** What the provider's own pages say about where it may be used. */
@@ -75,7 +79,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     name: 'Gemini',
     company: 'Google',
     models: [
-      { id: 'gemini-3.8-flash', input: 0.75, output: 3.75 },
+      { id: 'gemini-3.8-flash', input: 0.75, output: 3.75, change: { on: '2027-01-01', input: 1.5, output: 7.5 } },
       { id: 'gemini-4-hydrogen', input: 1.5, output: 7.5 },
     ],
     keyUrl: 'https://aistudio.google.com/apikey',
@@ -87,8 +91,9 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     id: 'gemini-cloud',
     name: 'Gemini on Google Cloud',
     company: 'Google Cloud',
+    noList: true,
     models: [
-      { id: 'gemini-3.8-flash', input: 0.75, output: 3.75 },
+      { id: 'gemini-3.8-flash', input: 0.75, output: 3.75, change: { on: '2027-01-01', input: 1.5, output: 7.5 } },
       { id: 'gemini-4-hydrogen', input: 1.5, output: 7.5 },
     ],
     keyUrl: 'https://console.cloud.google.com/apis/credentials',
@@ -131,9 +136,17 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   },
 };
 
+/** A model's list price on a day: the announced one once its day has come. */
+export function priceOf(model: ModelInfo, now = new Date()): { input: number; output: number } {
+  const { change } = model;
+  return change && now.toISOString().slice(0, 10) >= change.on ? change : model;
+}
+
 /** The list price of a request in US dollars, or null for a model without a known price. */
-export function listPrice(id: ProviderId, model: string, inputTokens: number, outputTokens: number): number | null {
+export function listPrice(id: ProviderId, model: string, inputTokens: number, outputTokens: number, now = new Date()): number | null {
   if (id === 'local') return 0;
   const known = PROVIDERS[id].models.find((m) => m.id === model);
-  return known ? (inputTokens * known.input + outputTokens * known.output) / 1_000_000 : null;
+  if (!known) return null;
+  const price = priceOf(known, now);
+  return (inputTokens * price.input + outputTokens * price.output) / 1_000_000;
 }

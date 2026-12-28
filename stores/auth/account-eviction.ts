@@ -1,18 +1,15 @@
 import type { IJMAPClient } from '@/lib/jmap/client-interface';
-import { forgetLoginContacts } from '@/stores/contact-store';
-import { forgetLoginCalendars, useCalendarStore } from '@/stores/calendar-store';
+import { forgetCalendarSubscriptionsForOwner } from '@/stores/calendar/persisted-cleanup';
 import { subscriptionOwner } from '@/stores/calendar/calendar-kinds';
-import { forgetLoginTasks } from '@/stores/task-store';
 import { useAccountStore } from '@/stores/account-store';
-import { evictAccount, forgetAccountRows } from '@/lib/account-state-manager';
+import { evictAccount, forgetAccountRows, forgetRegisteredLogins } from '@/lib/account-state-manager';
 import { clearPluginStorageForAccount } from '@/lib/plugin-sandbox/storage-scope';
 import { forgetPrincipals } from '@/lib/delegation/known-principals';
 import type { AuthSet } from './types';
-import { closingSlots, clearSlotCredentials } from './slot-credentials';
+import { closingSlots, clearReleasedSlots } from './slot-credentials';
 import { clients } from './connected-clients';
 import { clearRefreshTimer } from './refresh-schedule';
-
-/** An account that needs a new sign-in: its client, renewals, rows and credentials go. */
+import { releaseSlots } from './session-ownership';
 
 /**
  * A login that is removed, or has no client for longer: its mail rows, cards,
@@ -23,9 +20,7 @@ import { clearRefreshTimer } from './refresh-schedule';
  */
 export function forgetLoginRows(set: AuthSet, accountId: string, activeClient: IJMAPClient | null): void {
   forgetAccountRows(accountId, activeClient);
-  forgetLoginContacts(accountId);
-  forgetLoginCalendars(accountId);
-  forgetLoginTasks(accountId);
+  forgetRegisteredLogins(accountId);
   set((state) => ({ connectedAccountsRevision: state.connectedAccountsRevision + 1 }));
 }
 
@@ -35,7 +30,7 @@ export function forgetLoginRows(set: AuthSet, accountId: string, activeClient: I
  */
 export function forgetCalendarSubscriptions(client: IJMAPClient): void {
   try {
-    useCalendarStore.getState().forgetICalSubscriptions(subscriptionOwner(client));
+    forgetCalendarSubscriptionsForOwner(subscriptionOwner(client));
   } catch {
     // A client that cannot name its server and login owns no subscription.
   }
@@ -56,9 +51,11 @@ export async function requireAccountSignIn(accountId: string, activeClient: IJMA
   clients.delete(accountId);
   evictAccount(accountId);
   forgetAccountRows(accountId, activeClient);
+  forgetRegisteredLogins(accountId);
+  const released = releaseSlots(account, { evicted: true });
   accountStore.requireSignIn(accountId);
   forgetPrincipals(accountId);
-  clearPluginStorageForAccount(accountId);
-  closingSlots.add(account.cookieSlot);
-  void clearSlotCredentials(account.cookieSlot, account.authMode === 'oauth');
+  clearPluginStorageForAccount(accountId, { keepSettings: !account.impersonated });
+  for (const slot of released) closingSlots.add(slot);
+  void clearReleasedSlots(account, released);
 }

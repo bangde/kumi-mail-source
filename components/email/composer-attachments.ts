@@ -34,6 +34,8 @@ export type ComposerAttachment = {
    */
   progress?: number;
   error?: boolean;
+  /** The server won't take it: a plugin may still put it somewhere else and leave a link. */
+  tooLarge?: 'file' | 'total';
   abortController?: AbortController;
   // Carried through for parts hydrated from an existing draft so inline
   // (cid-referenced) parts survive a save/send round-trip intact.
@@ -87,29 +89,38 @@ export function attachmentsFromDraft(list: DraftAttachmentRef[]): ComposerAttach
 }
 
 /**
- * The original's parts a forward starts with. `embeddedCids` are the cids the
- * quoted body renders as <img>; the send path re-attaches those inline, so
- * listing them here would duplicate them. `login` and `owner` say where the
- * original's parts live (the login holding it, the JMAP account owning it).
+ * The files among a message's parts, as a forward or a reply with attachments
+ * takes them over. Inline cid-referenced images stay out: they're embedded in
+ * the quoted HTML body (matches the viewer's hideInlineImageAttachments
+ * logic). A part's cid may still carry angle brackets while `embeddedCids`
+ * (parsed from the body) never does. The cid test covers parts the
+ * type/disposition test misses - Foxmail embeds inline images as octet-stream
+ * with no inline disposition (#543). A bounce's delivery status or a
+ * receipt's disposition is no file anyone attached; the reader does not list
+ * it, so it stays behind.
+ */
+export function attachedFiles<T extends { type?: string | null; cid?: string | null; disposition?: string | null }>(
+  parts: readonly T[],
+  embeddedCids: ReadonlySet<string>,
+): T[] {
+  return parts.filter((part) => !isReportPart(part.type) && !(part.cid && (
+    embeddedCids.has(normalizeCid(part.cid)) ||
+    (part.disposition === 'inline' && (part.type || '').startsWith('image/'))
+  )));
+}
+
+/**
+ * The original's parts a forward, or a reply with attachments, starts with.
+ * `embeddedCids` are the cids the quoted body renders as <img>; the send path
+ * re-attaches those inline, so listing them here would duplicate them.
+ * `login` and `owner` say where the original's parts live (the login holding
+ * it, the JMAP account owning it).
  */
 export function attachmentsFromForward(
   parts: Array<{ blobId: string; name?: string; type: string; size: number; cid?: string; disposition?: string; sourceAccountId?: string }>,
   { embeddedCids, login, owner, phishingMarked }: { embeddedCids: ReadonlySet<string>; login?: string; owner?: string; phishingMarked: boolean },
 ): ComposerAttachment[] {
-  return parts
-    // Skip inline cid-referenced images - they're embedded in the forwarded
-    // HTML body (matches the viewer's hideInlineImageAttachments logic).
-    // att.cid may still carry angle brackets while embeddedCids (parsed from
-    // the body) never does. The cid test covers parts the type/disposition
-    // test misses - Foxmail embeds inline images as octet-stream with no
-    // inline disposition (#543).
-    .filter(att => !(att.cid && (
-      embeddedCids.has(normalizeCid(att.cid)) ||
-      (att.disposition === 'inline' && (att.type || '').startsWith('image/'))
-    )))
-    // A bounce's delivery status or a receipt's disposition is no file
-    // anyone attached; the reader does not list it, so it stays behind.
-    .filter(att => !isReportPart(att.type))
+  return attachedFiles(parts, embeddedCids)
     // A part without a name goes out under the one the reader showed
     // ("Email.eml" for the original message of a bounce).
     .map(att => ({
@@ -166,15 +177,15 @@ export function attachmentBlobKey({ sourceAccountId, sourceJmapAccountId, blobId
  * Those of `items` that still fit in the server's limit per message
  * (maxSizeAttachmentsPerEmail) next to what is attached, in order; one that
  * doesn't fit is left out and the next ones are tried. All of them without
- * a limit (0).
+ * a limit (0). A file on its way elsewhere (tooLarge) takes no room.
  */
 export function fitWithinTotal<T extends { size: number }>(
   items: T[],
-  attached: readonly { size: number }[],
+  attached: readonly { size: number; tooLarge?: ComposerAttachment['tooLarge'] }[],
   maxTotal: number,
 ): T[] {
   if (maxTotal <= 0) return items;
-  let total = attached.reduce((sum, att) => sum + (att.size || 0), 0);
+  let total = attached.reduce((sum, att) => sum + (att.tooLarge ? 0 : att.size || 0), 0);
   return items.filter((item) => {
     if (total + item.size > maxTotal) return false;
     total += item.size;

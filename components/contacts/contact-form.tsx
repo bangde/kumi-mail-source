@@ -1,12 +1,16 @@
 "use client";
 
+import { PANE_HEAD_CLASS, PANE_HEAD_TITLE_CLASS } from "@/components/ui/pane-head";
+import { useCollectionDefaults } from '@/stores/collection-defaults';
 import { useState, useMemo, useRef, useEffect, useId } from "react";
+import { useCornerInUse } from "@/hooks/use-corner-in-use";
 import { useCloseBesideControls } from "@/hooks/use-close-beside-controls";
 import { useLocale, useTranslations } from "next-intl";
 import { X, Plus, User, Building, Camera } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
+import { DateField, invalidDateField } from "@/components/ui/date-field";
 import { Avatar } from "@/components/ui/avatar";
 import { findContactPhotoEntry, getContactPhotoRef, type ContactPhotoRef } from "@/stores/contact-store";
 import type { ContactSaveOptions } from "@/lib/contact-media";
@@ -19,13 +23,14 @@ import { AccountGroupedOptions } from "@/components/calendar/calendar-select";
 import { blankContactKeywords, contactKeywordNames } from "@/lib/contacts/keywords";
 import { OrganizationInput } from "./organization-input";
 import {
-  PHONE_FEATURES, PHONE_LABEL, anniversaryDateToString, compact, contextOf, contextsToSave, entriesToSave,
-  firstEntryToSave, isUntouchedRow, mediaForPhotoEdit, phoneTypeOf, stringToPartialDate,
+  PHONE_FEATURES, PHONE_LABEL, compact, contextOf, contextsToSave, entriesToSave,
+  firstEntryToSave, isUntouchedRow, mediaForPhotoEdit, phoneTypeOf, shownTitleKey, stringToPartialDate, titlesToSave, unitsToSave,
   type AddressEntry, type AnniversaryEntry, type EmailEntry, type OnlineServiceEntry, type PersonalInfoEntry,
   type PhoneEntry, type PhotoEdit,
 } from "./contact-form-model";
 import { processImageFile } from "./contact-photo-file";
 import { CategoryComboBox } from "./category-combo-box";
+import { anniversaryDateToString } from "@/lib/vcard/dates";
 
 const CONTEXTS = ["work", "private"];
 /** Fields the form adds with a link of their own under the essentials. */
@@ -36,6 +41,61 @@ function storedOption(value: string | undefined, offered: string[], text?: strin
   return <option value={value}>{text ?? value}</option>;
 }
 
+export interface ContactCreatePrefill {
+  email?: string;
+  name?: string;
+  /** "Copy to new contact": the new card starts with this card's fields, its photo left out. */
+  copyOf?: ContactCard;
+}
+
+/** What the form's fields hold. */
+interface ContactFormFields {
+  prefix: string;
+  givenName: string;
+  additionalName: string;
+  surname: string;
+  suffix: string;
+  nickname: string;
+  emails: EmailEntry[];
+  phones: PhoneEntry[];
+  organization: string;
+  department: string;
+  isOrg: boolean;
+  jobTitle: string;
+  role: string;
+  addresses: AddressEntry[];
+  onlineServices: OnlineServiceEntry[];
+  anniversaries: AnniversaryEntry[];
+  personalInfoEntries: PersonalInfoEntry[];
+  keywordsStr: string;
+  categoryDraft: string;
+  note: string;
+  genderSex: string;
+  genderIdentity: string;
+  calendarUri: string;
+  schedulingUri: string;
+  freeBusyUri: string;
+  selectedBookId: string;
+}
+
+/** The form as it opened: what tells whether anything changed, and what a save sends. */
+interface ContactFormStart {
+  fields: string;
+  propertyFields: string;
+  rows: Pick<ContactFormFields, "emails" | "phones" | "addresses" | "onlineServices" | "anniversaries" | "personalInfoEntries" | "department">;
+  use: Record<"nickname" | "nameDetails" | "workDetails" | "note" | "categories" | "org" | "gender" | "calendar", boolean>;
+}
+
+/** A form with unsaved changes, to open it again as it was. */
+export interface ContactFormDraft {
+  /** ContactFormFields as JSON. */
+  fields: string;
+  photo: PhotoEdit;
+  revealed: ReadonlySet<Revealable>;
+  moreOpen: boolean;
+  start: ContactFormStart;
+}
+
 interface ContactFormProps {
   contact?: ContactCard | null;
   addressBooks?: AddressBook[];
@@ -44,7 +104,7 @@ interface ContactFormProps {
   allOrganizations?: string[];
   defaultAddressBookId?: string;
   /** Prefills the create form (ignored when `contact` is set). */
-  prefill?: { email?: string; name?: string };
+  prefill?: ContactCreatePrefill;
   /** `options.photoKey` names the `media` entry holding a newly picked photo. */
   onSave: (data: Partial<ContactCard>, options?: ContactSaveOptions) => Promise<void>;
   onCancel: () => void;
@@ -54,8 +114,10 @@ interface ContactFormProps {
    * may be older.
    */
   loadCurrentMedia?: () => Promise<Pick<ContactCard, "media"> | null>;
-  /** Reports whether the form holds changes not yet saved. */
-  onDirtyChange?: (dirty: boolean) => void;
+  /** Opens the form with what a draft held instead of what the card holds. */
+  restore?: ContactFormDraft;
+  /** Reports what the form holds while it has changes not yet saved, else null. */
+  onDraftChange?: (draft: ContactFormDraft | null) => void;
 }
 
 function Select({ value, onChange, children, className, id, disabled, "aria-label": ariaLabel }: {
@@ -86,12 +148,17 @@ function Select({ value, onChange, children, className, id, disabled, "aria-labe
   );
 }
 
-export function ContactForm({ contact, addressBooks, allKeywords, allOrganizations, defaultAddressBookId, prefill, onSave, onCancel, loadCurrentMedia, onDirtyChange }: ContactFormProps) {
+export function ContactForm({ contact: editedContact, addressBooks, allKeywords, allOrganizations, defaultAddressBookId, prefill, onSave, onCancel, loadCurrentMedia, restore, onDraftChange }: ContactFormProps) {
+  useCornerInUse();
   const shownName = useCollectionNames();
   const t = useTranslations("contacts.form");
   const tx = useTranslations("ux_pim_contact");
   const locale = useLocale();
-  const isEditing = !!contact;
+  const isEditing = !!editedContact;
+  const [held] = useState(() => (restore ? JSON.parse(restore.fields) as ContactFormFields : null));
+  // The card the fields start from: the one being edited, or the one a new
+  // card copies. Only an edited card's photo and unchanged properties are kept.
+  const contact = editedContact ?? prefill?.copyOf;
   // The header's close goes to its start when the window's own close is at its end.
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
   const closeFirst = useCloseBesideControls(header);
@@ -125,17 +192,18 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
     };
   }
 
-  const [prefix, setPrefix] = useState(findComponent("title", "prefix"));
-  const [givenName, setGivenName] = useState(findComponent("given") || prefillGivenName);
-  const [additionalName, setAdditionalName] = useState(findComponent("given2", "additional", "middle"));
-  const [surname, setSurname] = useState(findComponent("surname") || prefillSurname);
-  const [suffix, setSuffix] = useState(findComponent("generation", "suffix"));
+  const [prefix, setPrefix] = useState(held?.prefix ?? findComponent("title", "prefix"));
+  const [givenName, setGivenName] = useState(held?.givenName ?? (findComponent("given") || prefillGivenName));
+  const [additionalName, setAdditionalName] = useState(held?.additionalName ?? findComponent("given2", "additional", "middle"));
+  const [surname, setSurname] = useState(held?.surname ?? (findComponent("surname") || prefillSurname));
+  const [suffix, setSuffix] = useState(held?.suffix ?? findComponent("generation", "suffix"));
 
   const [nickname, setNickname] = useState(
-    contact?.nicknames ? Object.values(contact.nicknames)[0]?.name || "" : ""
+    held?.nickname ?? (contact?.nicknames ? Object.values(contact.nicknames)[0]?.name || "" : "")
   );
 
   const [emails, setEmails] = useState<EmailEntry[]>(() => {
+    if (held) return held.emails;
     if (contact?.emails && Object.keys(contact.emails).length > 0) {
       return Object.entries(contact.emails).map(([key, e]) => ({
         key,
@@ -147,6 +215,7 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
   });
 
   const [phones, setPhones] = useState<PhoneEntry[]>(() => {
+    if (held) return held.phones;
     if (contact?.phones && Object.keys(contact.phones).length > 0) {
       return Object.entries(contact.phones).map(([key, p]) => ({
         key,
@@ -161,38 +230,29 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
   });
 
   const [organization, setOrganization] = useState(
-    contact?.organizations ? Object.values(contact.organizations)[0]?.name || "" : ""
+    held?.organization ?? (contact?.organizations ? Object.values(contact.organizations)[0]?.name || "" : "")
   );
   const [department, setDepartment] = useState(
-    contact?.organizations ? (Object.values(contact.organizations)[0]?.units?.[0]?.name || "") : ""
+    held?.department ?? (contact?.organizations ? (Object.values(contact.organizations)[0]?.units?.[0]?.name || "") : "")
   );
 
   // A card may describe an organization instead of a person (RFC 9553 kind "org").
   // Older cards predate the explicit kind, so fall back to "has an org name but no
   // personal name".
   const [isOrg, setIsOrg] = useState(() => {
+    if (held) return held.isOrg;
     if (!contact) return false;
     if (contact.kind) return contact.kind === "org";
     const hasPersonName = !!(findComponent("given") || findComponent("surname"));
     return !hasPersonName && !!Object.values(contact.organizations || {})[0]?.name;
   });
 
-  const [jobTitle, setJobTitle] = useState(() => {
-    if (contact?.titles) {
-      const t = Object.values(contact.titles).find(t => t.kind !== "role");
-      return t?.name || "";
-    }
-    return "";
-  });
-  const [role, setRole] = useState(() => {
-    if (contact?.titles) {
-      const r = Object.values(contact.titles).find(t => t.kind === "role");
-      return r?.name || "";
-    }
-    return "";
-  });
+  const shownTitle = (kind: "title" | "role") => contact?.titles?.[shownTitleKey(contact.titles, kind) ?? ""]?.name || "";
+  const [jobTitle, setJobTitle] = useState(() => held?.jobTitle ?? shownTitle("title"));
+  const [role, setRole] = useState(() => held?.role ?? shownTitle("role"));
 
   const [addresses, setAddresses] = useState<AddressEntry[]>(() => {
+    if (held) return held.addresses;
     if (contact?.addresses) {
       return Object.entries(contact.addresses).map(([key, a]) => addressToFlat(key, a));
     }
@@ -200,6 +260,7 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
   });
 
   const [onlineServices, setOnlineServices] = useState<OnlineServiceEntry[]>(() => {
+    if (held) return held.onlineServices;
     if (contact?.onlineServices) {
       return Object.entries(contact.onlineServices).map(([key, s]) => ({
         key,
@@ -212,6 +273,7 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
   });
 
   const [anniversaries, setAnniversaries] = useState<AnniversaryEntry[]>(() => {
+    if (held) return held.anniversaries;
     if (contact?.anniversaries) {
       return Object.entries(contact.anniversaries).map(([key, a]) => ({
         key,
@@ -223,6 +285,7 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
   });
 
   const [personalInfoEntries, setPersonalInfoEntries] = useState<PersonalInfoEntry[]>(() => {
+    if (held) return held.personalInfoEntries;
     if (contact?.personalInfo) {
       return Object.entries(contact.personalInfo).map(([key, p]) => ({
         key,
@@ -235,25 +298,26 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
   });
 
   const [keywordsStr, setKeywordsStr] = useState(
-    contactKeywordNames(contact?.keywords).join(", ")
+    held?.keywordsStr ?? (contactKeywordNames(contact?.keywords).join(", "))
   );
   // Text typed in the Categories field but not added with Enter yet: Save
   // adds it, so it isn't lost.
-  const [categoryDraft, setCategoryDraft] = useState("");
+  const [categoryDraft, setCategoryDraft] = useState(held?.categoryDraft ?? "");
 
   const [note, setNote] = useState(
-    contact?.notes ? Object.values(contact.notes)[0]?.note || "" : ""
+    held?.note ?? (contact?.notes ? Object.values(contact.notes)[0]?.note || "" : "")
   );
 
-  const [genderSex, setGenderSex] = useState(contact?.speakToAs?.grammaticalGender || "");
+  const [genderSex, setGenderSex] = useState(held?.genderSex ?? (contact?.speakToAs?.grammaticalGender || ""));
   const [genderIdentity, setGenderIdentity] = useState(
-    contact?.speakToAs?.pronouns ? Object.values(contact.speakToAs.pronouns)[0]?.pronouns || "" : ""
+    held?.genderIdentity ?? (contact?.speakToAs?.pronouns ? Object.values(contact.speakToAs.pronouns)[0]?.pronouns || "" : "")
   );
-  const [calendarUri, setCalendarUri] = useState(contact?.calendarUri || "");
-  const [schedulingUri, setSchedulingUri] = useState(contact?.schedulingUri || "");
-  const [freeBusyUri, setFreeBusyUri] = useState(contact?.freeBusyUri || "");
+  const [calendarUri, setCalendarUri] = useState(held?.calendarUri ?? (contact?.calendarUri || ""));
+  const [schedulingUri, setSchedulingUri] = useState(held?.schedulingUri ?? (contact?.schedulingUri || ""));
+  const [freeBusyUri, setFreeBusyUri] = useState(held?.freeBusyUri ?? (contact?.freeBusyUri || ""));
 
   // Address book selection
+  const defaultBook = useCollectionDefaults('book', addressBooks).current;
   const currentBookId = useMemo(() => {
     if (contact?.addressBookIds) {
       const ids = Object.keys(contact.addressBookIds).filter(k => contact.addressBookIds[k]);
@@ -268,21 +332,18 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
     }
     // New contacts land in the account's default book unless told otherwise -
     // preselect it so the form shows where the contact will actually go.
-    if (!contact) {
-      const ownDefault = addressBooks?.find(b => b.isDefault && !b.isShared);
-      if (ownDefault) return ownDefault.id;
-    }
+    if (!editedContact && defaultBook) return defaultBook.id;
     return "";
-  }, [contact, defaultAddressBookId, addressBooks]);
-  const [selectedBookId, setSelectedBookId] = useState(currentBookId);
+  }, [contact, editedContact, defaultAddressBookId, addressBooks, defaultBook]);
+  const [selectedBookId, setSelectedBookId] = useState(held?.selectedBookId ?? currentBookId);
 
   // The stored photo may be a data: URI (Stalwart 0.16) or a blob (1.0); the
   // form only ever writes the photo the user picks, never the one it shows.
-  const initialPhotoKey = useMemo(() => (contact ? findContactPhotoEntry(contact)?.[0] : undefined), [contact]);
-  const [photoEdit, setPhotoEdit] = useState<PhotoEdit>({ kind: "unchanged" });
+  const initialPhotoKey = useMemo(() => (editedContact ? findContactPhotoEntry(editedContact)?.[0] : undefined), [editedContact]);
+  const [photoEdit, setPhotoEdit] = useState<PhotoEdit>(restore?.photo ?? { kind: "unchanged" });
   const previewPhoto: ContactPhotoRef | null =
     photoEdit.kind === "new" ? { uri: photoEdit.uri }
-      : photoEdit.kind === "unchanged" && contact ? getContactPhotoRef(contact) ?? null
+      : photoEdit.kind === "unchanged" && editedContact ? getContactPhotoRef(editedContact) ?? null
         : null;
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
@@ -296,13 +357,12 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
   const [emailErrors, setEmailErrors] = useState<Record<number, string>>({});
 
   // Everything the user can edit, to tell whether anything changed since the
-  // form opened (R5: leaving asks first).
-  const fields = JSON.stringify([
+  // form opened and to open it again as it was (R5).
+  const fields = JSON.stringify({
     prefix, givenName, additionalName, surname, suffix, nickname, emails, phones, organization,
     department, isOrg, jobTitle, role, addresses, onlineServices, anniversaries, personalInfoEntries,
     keywordsStr, categoryDraft, note, genderSex, genderIdentity, calendarUri, schedulingUri, freeBusyUri, selectedBookId,
-  ]);
-  const [initialFields] = useState(fields);
+  } satisfies ContactFormFields);
 
   // What each card property is built from. Saving an existing card sends only
   // the properties whose fields changed, so the rest stay exactly as stored,
@@ -327,26 +387,35 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
     schedulingUri,
     addressBookIds: selectedBookId,
   };
-  const [initialPropertyFields] = useState(() => JSON.stringify(propertyFields));
-  const [initialRows] = useState(() => ({ emails, phones, addresses, onlineServices, anniversaries, personalInfoEntries, department }));
-  const dirty = fields !== initialFields || photoEdit.kind !== "unchanged";
-  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
-  const footerRef = useBottomControls();
+  const [start] = useState<ContactFormStart>(() => restore?.start ?? {
+    fields,
+    propertyFields: JSON.stringify(propertyFields),
+    rows: { emails, phones, addresses, onlineServices, anniversaries, personalInfoEntries, department },
+    use: {
+      nickname: !!nickname,
+      nameDetails: !!(prefix || additionalName || suffix),
+      workDetails: !!(department || role),
+      note: !!note,
+      categories: !!keywordsStr,
+      org: isOrg,
+      gender: !!(genderSex || genderIdentity),
+      calendar: !!(calendarUri || schedulingUri || freeBusyUri),
+    },
+  });
+  const initialRows = start.rows;
   // The fields the card uses as the form opens: they show without a click,
   // and stay while they are edited, even emptied.
-  const [initialUse] = useState(() => ({
-    nickname: !!nickname,
-    nameDetails: !!(prefix || additionalName || suffix),
-    workDetails: !!(department || role),
-    note: !!note,
-    categories: !!keywordsStr,
-    org: isOrg,
-    gender: !!(genderSex || genderIdentity),
-    calendar: !!(calendarUri || schedulingUri || freeBusyUri),
-  }));
+  const initialUse = start.use;
+  const dirty = fields !== start.fields || photoEdit.kind !== "unchanged";
+  const footerRef = useBottomControls();
   // What the user asked for with the links under the fields, and "More fields".
-  const [revealed, setRevealed] = useState<ReadonlySet<Revealable>>(() => new Set());
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [revealed, setRevealed] = useState<ReadonlySet<Revealable>>(() => restore?.revealed ?? new Set());
+  const [moreOpen, setMoreOpen] = useState(restore?.moreOpen ?? false);
+  const draft = useMemo<ContactFormDraft | null>(
+    () => (dirty ? { fields, photo: photoEdit, revealed, moreOpen, start } : null),
+    [dirty, fields, photoEdit, revealed, moreOpen, start],
+  );
+  useEffect(() => { onDraftChange?.(draft); }, [draft, onDraftChange]);
   // A field the form just showed takes the cursor once it is drawn.
   const focusAfter = useRef<string | null>(null);
   const setFocusField = (key: string) => { focusAfter.current = key; };
@@ -403,9 +472,14 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isSaving || photoUploading) return;
+    const unreadDate = invalidDateField(e.currentTarget);
+    if (unreadDate) {
+      unreadDate.focus();
+      return;
+    }
     setError(null);
 
     // An organization name identifies the card just as well as a personal name.
@@ -473,14 +547,11 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
       ? { components: nameComponents, isOrdered: true, full: fullName || undefined }
       : { full: orgName };
 
-    const titlesMap: Record<string, { name: string; kind?: "title" | "role" }> = {};
-    if (jobTitle.trim()) titlesMap["t0"] = { name: jobTitle.trim(), kind: "title" };
-    if (role.trim()) titlesMap["t1"] = { name: role.trim(), kind: "role" };
-
     const firstOrg = Object.values(contact?.organizations ?? {})[0];
     const orgUnits = firstOrg && department === initialRows.department
       ? firstOrg.units
-      : department.trim() ? [{ name: department.trim() }] : undefined;
+      : unitsToSave(firstOrg?.units, department.trim());
+    const pronouns = firstEntryToSave(contact?.speakToAs?.pronouns, "p0", genderIdentity.trim() ? { pronouns: genderIdentity.trim() } : null);
 
     // An address the user didn't touch goes back as the card had it. An edited
     // one is rebuilt in its country's order ("Hauptstraße" + "1", then
@@ -556,19 +627,16 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
       nicknames: firstEntryToSave(contact?.nicknames, "n0", nickname.trim() ? { name: nickname.trim() } : null),
       emails: Object.keys(emailsMap).length > 0 ? emailsMap : undefined,
       phones: Object.keys(phonesMap).length > 0 ? phonesMap : undefined,
-      titles: Object.keys(titlesMap).length > 0 ? titlesMap : undefined,
-      organizations: firstEntryToSave(contact?.organizations, "o0", orgName ? { name: orgName, units: orgUnits } : null),
+      titles: titlesToSave(contact?.titles, jobTitle.trim(), role.trim()),
+      organizations: firstEntryToSave(contact?.organizations, "o0", orgName || orgUnits?.length ? { name: orgName || undefined, units: orgUnits } : null),
       addresses: Object.keys(addressesMap).length > 0 ? addressesMap : undefined,
       onlineServices: Object.keys(onlineServicesMap).length > 0 ? onlineServicesMap : undefined,
       anniversaries: Object.keys(anniversariesMap).length > 0 ? anniversariesMap : undefined,
       personalInfo: Object.keys(personalInfoMap).length > 0 ? personalInfoMap : undefined,
       keywords: Object.keys(keywordsMap).length > 0 ? keywordsMap : undefined,
       notes: firstEntryToSave(contact?.notes, "n0", note.trim() ? { note: note.trim() } : null),
-      speakToAs: (genderSex.trim() || genderIdentity.trim())
-        ? {
-            grammaticalGender: genderSex.trim() || undefined,
-            pronouns: genderIdentity.trim() ? { p0: { pronouns: genderIdentity.trim() } } : undefined,
-          }
+      speakToAs: (genderSex.trim() || pronouns)
+        ? { ...contact?.speakToAs, grammaticalGender: genderSex.trim() || undefined, pronouns }
         : undefined,
       calendarUri: calendarUri.trim() || undefined,
       schedulingUri: schedulingUri.trim() || undefined,
@@ -578,8 +646,8 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
 
     // An existing card gets only what changed: every property left out stays
     // on the server exactly as it is.
-    if (contact) {
-      const before = JSON.parse(initialPropertyFields) as Record<string, unknown>;
+    if (editedContact) {
+      const before = JSON.parse(start.propertyFields) as Record<string, unknown>;
       for (const [property, value] of Object.entries(propertyFields)) {
         if (JSON.stringify(value) === JSON.stringify(before[property])) delete data[property as keyof ContactCard];
       }
@@ -596,8 +664,8 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
       // blobIds do not exist or are not accessible").
       let photoKey: string | undefined;
       if (photoEdit.kind === "new" || (photoEdit.kind === "removed" && initialPhotoKey)) {
-        const current = contact && loadCurrentMedia ? await loadCurrentMedia().catch(() => null) : null;
-        const known = contact?.media ?? {};
+        const current = editedContact && loadCurrentMedia ? await loadCurrentMedia().catch(() => null) : null;
+        const known = editedContact?.media ?? {};
         const edited = mediaForPhotoEdit(current ? current.media ?? {} : known, known, initialPhotoKey, photoEdit);
         // Absent, not undefined: contactToWire sends an undefined key as null.
         data.media = edited.media as Record<string, ContactMedia>;
@@ -668,9 +736,9 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
     // The app checks the fields itself and says what is wrong inline; the
     // browser's own bubble covered that message.
     <form onSubmit={handleSubmit} noValidate className="flex flex-col h-full bg-background">
-      <div ref={setHeader} data-window-top-row="" className="flex items-center gap-2 px-6 py-4 border-b border-border flex-shrink-0">
+      <div ref={setHeader} data-window-top-row="" className={PANE_HEAD_CLASS}>
         {closeFirst && close}
-        <h2 className="min-w-0 flex-1 text-lg font-semibold">
+        <h2 className={PANE_HEAD_TITLE_CLASS}>
           {isEditing ? t("edit_title") : t("create_title")}
         </h2>
         {!closeFirst && close}
@@ -1055,11 +1123,10 @@ export function ContactForm({ contact, addressBooks, allKeywords, allOrganizatio
               <div className="space-y-2">
                 {anniversaries.map((ann, i) => (
                   <div key={i} className="flex items-center gap-2">
-                    <Input
+                    <DateField
                       id={fieldId(`anniversary-${i}`)}
-                      type="date"
                       value={ann.date}
-                      onChange={(e) => { const n = [...anniversaries]; n[i] = { ...n[i], date: e.target.value }; setAnniversaries(n); }}
+                      onChange={(date) => { const n = [...anniversaries]; n[i] = { ...n[i], date }; setAnniversaries(n); }}
                       aria-label={t("anniversary_date")}
                       className="flex-1"
                     />

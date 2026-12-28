@@ -20,6 +20,8 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useDesktopWindowName } from "@/lib/desktop/window-name";
 import { useMountainViewShell } from "@/hooks/use-mountain-view-shell";
 import { useConfig } from "@/hooks/use-config";
+import { useStalwartAdmin } from "@/hooks/use-stalwart-admin";
+import { IS_DESKTOP_BUILD } from "@/lib/desktop/flag";
 import { useCollectionNames } from "@/hooks/use-collection-names";
 
 export interface CalendarAppProps {
@@ -55,6 +57,8 @@ export function useCalendarShell({ linkSegments: routeSegments, surface = "calen
   const [bookingOpen, setBookingOpen] = useState(false);
   const { demoMode, meetingPollsEnabled, bookingPagesEnabled } = useConfig();
   const [pollsOpen, setPollsOpen] = useState(false);
+  // An admin gets an entry for each one that is off, leading to its switch.
+  const canTurnOnScheduling = useStalwartAdmin(!IS_DESKTOP_BUILD && !demoMode && !(meetingPollsEnabled && bookingPagesEnabled));
   const pollSlot = useAccountStore(s => s.accounts.find(a => a.id === s.activeAccountId)?.cookieSlot);
   // Subscriptions fetch the feed through /api/fetch-ical, which the demo has no
   // mail server for and the Lite static build does not have at all.
@@ -81,15 +85,15 @@ export function useCalendarShell({ linkSegments: routeSegments, surface = "calen
   // renders while the Pro shell takes over leaves it for the Pro one. A demo
   // has no import.
   const launchedFile = useHandoffFiles("calendar", isAuthenticated && !!client && !demoMode && (isEmbedded || !proInterfaceActive));
-  const { quota, isPushConnected } = useEmailStore();
+  const { quota } = useEmailStore();
 
   return {
     tasksSurface, linkSegments, shownName, router, t, printOff, describeError, tSidebar, tOffline,
     appName, skeletonLabels, bookingOpen, setBookingOpen, demoMode, meetingPollsEnabled,
-    bookingPagesEnabled, pollsOpen, setPollsOpen, pollSlot, canSubscribe, tDeepLink, tP2Cal,
+    bookingPagesEnabled, canTurnOnScheduling, pollsOpen, setPollsOpen, pollSlot, canSubscribe, tDeepLink, tP2Cal,
     isMobile, isEmbedded, proInterfaceActive, mvShell, isNarrow, narrowSidebarOpen,
     setNarrowSidebarOpen, closeNarrowSidebar, showAppsModal, inlineApp, handleManageApps,
     handleInlineApp, closeInlineApp, closeAppsModal, client, isAuthenticated, logout,
-    switchAccount, activeAccountId, authLoading, launchedFile, quota, isPushConnected,
+    switchAccount, activeAccountId, authLoading, launchedFile, quota,
   };
 }

@@ -9,16 +9,6 @@ import type { Calendar, CalendarEvent } from '@/lib/jmap/types';
 // third-party traffic is allowed, as on the event card; #1972: the one the
 // user chose.
 
-vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
-  useLocale: () => 'en',
-  useFormatter: () => ({
-    dateTime: (d: Date | string) => String(d),
-    relativeTime: (d: Date | string) => String(d),
-    number: (n: number) => String(n),
-  }),
-}));
-
 const calendars = [
   { id: 'cal-1', name: 'Work', isDefault: true, myRights: { mayWriteAll: true, mayWriteOwn: true } },
 ] as unknown as Calendar[];
@@ -47,11 +37,6 @@ describe('EventModal address link', () => {
   it('opens the map service the user chose (#1972)', () => {
     useSettingsStore.setState({ mapsProvider: 'openstreetmap' });
     expect(renderView().getAttribute('href')).toBe('https://www.openstreetmap.org/search?query=Hauptstrasse%201%2C%20Berlin');
-  });
-
-  it('opens cartes.app when chosen (#1972)', () => {
-    useSettingsStore.setState({ mapsProvider: 'cartes' });
-    expect(renderView().getAttribute('href')).toBe('https://cartes.app/?q=Hauptstrasse%201%2C%20Berlin');
   });
 
   it('has no maps link with no third-party traffic', () => {

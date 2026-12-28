@@ -1,6 +1,6 @@
 # Kumi Mail
 
-Kumi Mail is the webmail of [Kumi Crew](https://kumicrew.com), operated by S.J Consulting Group Asia. It is a modified version of [Bulwark Webmail](https://github.com/bulwarkmail/webmail) 1.23.0 and, like Bulwark, is licensed under the GNU Affero General Public License v3.0 (see `LICENSE`). Kumi-specific changes are listed in `KUMI_CHANGES.md`.
+Kumi Mail is the webmail of [Kumi Crew](https://kumicrew.com), operated by S.J Consulting Group Asia. It is a modified version of [Bulwark Webmail](https://github.com/bulwarkmail/webmail) 1.26.1 and, like Bulwark, is licensed under the GNU Affero General Public License v3.0 (see `LICENSE`). Kumi-specific changes are listed in `KUMI_CHANGES.md`.
 
 ---
 
@@ -82,6 +82,8 @@ Then open `http://localhost:3000`. A setup wizard asks for your Stalwart server 
 
 | Method | Guide |
 | --- | --- |
+| Debian or Ubuntu server, with HTTPS and automatic updates | [Installer](https://bulwarkmail.org/docs/deployment/installer) |
+| VM image or Proxmox VE | [VM image](https://bulwarkmail.org/docs/deployment/installer/vm-image), [Proxmox VE](https://bulwarkmail.org/docs/deployment/installer/proxmox) |
 | Docker Compose | [Compose](https://bulwarkmail.org/docs/deployment/docker/compose) |
 | Behind a reverse proxy or on a sub-path | [Reverse proxy](https://bulwarkmail.org/docs/deployment/docker/reverse-proxy) |
 | From source, without Docker | [Manual install](https://bulwarkmail.org/docs/deployment/manual) |

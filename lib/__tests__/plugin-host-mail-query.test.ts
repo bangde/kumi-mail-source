@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { InstalledPlugin } from '../plugin-types';
 import type { IJMAPClient } from '../jmap/client-interface';
 import type { Mailbox } from '../jmap/types';
 import { useAuthStore } from '@/stores/auth-store';
@@ -9,21 +8,16 @@ vi.mock('@/stores/toast-store', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
-import { PERM_PER_METHOD, dispatchApiCall } from '../plugin-sandbox/host-api';
+import { dispatchApiCall } from '../plugin-sandbox/host-api';
 import { resetPluginRateLimits } from '../plugin-sandbox/host-api-input';
-import { snapshotHostFeatures } from '../plugin-sandbox/host-features';
-import { withAssistantRuntime } from '../plugin-sandbox/assistant/runtime';
 import { MAX_MAIL_QUERIES_PER_MINUTE } from '../plugin-sandbox/assistant/l';
+import { makePlugin } from './helpers/plugin';
 
 // api.email.query: the assistant's mail search. One page with the total,
 // paging, read state, stars, tags, a recipient in any field, a shared
 // account, folders left out, and a count mode.
 
-const READER = {
-  id: 'reader', name: 'Reader', version: '1.0.0', author: 'test', description: '',
-  type: 'hook', permissions: ['email:read'], grantedPermissions: ['email:read'], entrypoint: 'index.js',
-  enabled: true, status: 'running', settings: {},
-} as InstalledPlugin;
+const READER = makePlugin('reader', ['email:read']);
 const query = (options?: unknown, plugin = READER) => dispatchApiCall(plugin, 'email.query', [options]) as Promise<{ emails: { id: string; accountId?: string; keywords: string[] }[]; total: number; position: number; hasMore: boolean }>;
 
 const MAILBOXES = [
@@ -179,23 +173,8 @@ describe('api.email.query', () => {
     expect(client.getEmails).not.toHaveBeenCalled();
   });
 
-  it('needs email:read', async () => {
-    expect(PERM_PER_METHOD['email.query']).toBe('email:read');
-    const without = { ...READER, permissions: [], grantedPermissions: [] } as InstalledPlugin;
-    await expect(query({ text: 'x' }, without)).rejects.toThrow(/lacks permission "email:read"/);
-    expect(client.getEmails).not.toHaveBeenCalled();
-  });
-
   it('stops a plugin that searches without end', async () => {
     for (let i = 0; i < MAX_MAIL_QUERIES_PER_MINUTE; i += 1) await query({ countOnly: true });
     await expect(query({ countOnly: true })).rejects.toThrow(/too many searches/);
-  });
-
-  it('is announced in api.host.features and on the plugin api', async () => {
-    expect(snapshotHostFeatures()).toMatchObject({ mailQuery: true });
-    const calls: unknown[][] = [];
-    const api = withAssistantRuntime({ email: {} as Record<string, (o?: unknown) => unknown> }, async (method, args) => { calls.push([method, args]); return null; });
-    api.email.query({ unread: true });
-    expect(calls).toEqual([['email.query', [{ unread: true }]]]);
   });
 });

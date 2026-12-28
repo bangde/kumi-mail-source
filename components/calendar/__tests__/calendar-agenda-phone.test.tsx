@@ -3,16 +3,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { CalendarAgendaView } from '../calendar-agenda-view';
 import { weekStripDots } from '../phone-week-strip';
 import type { CalendarEvent, Calendar } from '@/lib/jmap/types';
+import { SilentIntersectionObserver } from './helpers/intersection-observer';
 
 // On a phone the agenda is a week strip over one list of days (cal-12):
 // each event a row with its start, a colour bar and its place, a now line in
 // today's list, and the strip following the day at the top.
-
-class FakeIntersectionObserver {
-  observe() {}
-  disconnect() {}
-  unobserve() {}
-}
 
 const calendars = [{ id: 'cal-1', name: 'Work', color: '#123456' }] as unknown as Calendar[];
 
@@ -48,7 +43,7 @@ describe('the phone agenda', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     // Wednesday 9 September 2026, 11:30.
     vi.setSystemTime(new Date(2026, 8, 9, 11, 30));
-    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    vi.stubGlobal('IntersectionObserver', SilentIntersectionObserver);
   });
   afterEach(() => {
     cleanup();
@@ -97,6 +92,21 @@ describe('the phone agenda', () => {
     expect(document.querySelectorAll('[data-agenda-now]')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Event b, 14:00' }));
     expect(props.onSelectEvent).toHaveBeenCalledWith(events[1], expect.anything());
+  });
+
+  it('marks a private or hidden event after its title and in its row name (#2000)', () => {
+    renderPhone({
+      events: [
+        makeEvent('p', '2026-09-09T09:00:00', { privacy: 'private' }),
+        makeEvent('s', '2026-09-09T10:00:00', { privacy: 'secret' }),
+        makeEvent('o', '2026-09-09T14:00:00', { privacy: 'public' }),
+      ],
+    });
+    const rows = [...document.querySelectorAll('[data-agenda-day="2026-09-09"] button[aria-label]')].map((b) => b.getAttribute('aria-label'));
+    expect(rows).toEqual(['Event p, 09:00, form.visibility_private', 'Event s, 10:00, form.visibility_secret', 'Event o, 14:00']);
+    expect(screen.getByText('Event p').nextElementSibling).toHaveAttribute('data-event-privacy', 'private');
+    expect(screen.getByText('Event s').nextElementSibling).toHaveAttribute('data-event-privacy', 'secret');
+    expect(screen.getByText('Event o').nextElementSibling).toBeNull();
   });
 
   it('offers Reply on an open invitation beside the place, not inside the row button', () => {

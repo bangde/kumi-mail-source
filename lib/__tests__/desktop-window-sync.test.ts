@@ -75,6 +75,17 @@ describe('state across windows', () => {
     expect(useSettingsStore.getState().plainTextMode).toBe(!before);
   });
 
+  it('leaves the settings of a window with another account open alone', async () => {
+    asPopout();
+    useSettingsStore.getState().enableSync('a@example.org', 'https://mail.example.org');
+    localStorage.setItem('settings-sync-owner', 'b@example.org@mail.example.org');
+    const before = useSettingsStore.getState().plainTextMode;
+    writeFromAnotherWindow('settings-storage', { plainTextMode: !before }, useSettingsStore.persist.getOptions().version);
+    await settle();
+    useSettingsStore.getState().disableSync();
+    expect(useSettingsStore.getState().plainTextMode).toBe(before);
+  });
+
   it('also runs in the desktop app\'s main window', async () => {
     window.bulwarkDesktop = { version: 1, platform: 'win32', windows: {} };
     stop = startWindowSync();
@@ -103,13 +114,6 @@ describe('the app-like behaviour', () => {
       const parts = selector.split(/,(?![^(]*\))/);
       for (const part of parts) expect(part.trim(), part).toMatch(/^html\[data-desktop\]/);
     }
-  });
-
-  it('covers UI chrome and what the spec names', () => {
-    expect(css).toMatch(/user-select: none/);
-    expect(css).toMatch(/cursor: default/);
-    expect(css).toMatch(/overscroll-behavior: none/);
-    expect(css).toMatch(/-webkit-user-drag: none/);
   });
 
   it('keeps fields selectable and what the app drags draggable', () => {

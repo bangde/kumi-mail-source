@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildNoteEmail } from '../note-format';
 import { emitPushStateChange } from '@/lib/push-events';
@@ -58,6 +59,24 @@ describe('the mention watcher', () => {
     await push(server, client);
 
     expect(heard).not.toHaveBeenCalled();
+  });
+
+  it('tells of a mention at the next check when the note could not be read', async () => {
+    const server = new FakeTeamServer();
+    server.addNotesFolder();
+    const client = server.client();
+    const heard = vi.fn();
+    onMention(heard);
+    watchMentions([{ ref, client }]);
+    await settleMentionWatcher();
+
+    noteBy(server, bob, ['me']);
+    const read = vi.spyOn(client, 'getTeamNotes').mockRejectedValueOnce(new Error('Failed to fetch'));
+    await push(server, client);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(heard).not.toHaveBeenCalled();
+    await push(server, client);
+    expect(heard).toHaveBeenCalledTimes(1);
   });
 
   it('stops watching a team that is no longer on', async () => {

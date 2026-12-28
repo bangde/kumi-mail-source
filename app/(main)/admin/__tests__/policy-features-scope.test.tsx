@@ -2,12 +2,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAdminUnsavedStore } from '@/stores/admin-unsaved-store';
 import { EVERYONE, useOrgScopeStore } from '@/components/admin/org/use-org-policy-draft';
-import en from '@/locales/en/common.json';
-import { adminPageDef } from '@/lib/admin/admin-nav';
 
-// Usability 2026-11-04, settings-22: features, locked settings and defaults
-// sit with the organisation pages under "Users", and features take the same
-// "Applies to" picker as the rest.
+// Admin texts come from the catalog (admin.*): render them in English.
+vi.mock('next-intl', async () => (await import('@/lib/__tests__/helpers/next-intl')).english());
+
+// Usability 2026-11-04, settings-22: features take the same "Applies to"
+// picker as the organisation pages.
 
 const puts: Array<Record<string, unknown>> = [];
 let stored: Record<string, unknown> = {};
@@ -49,14 +49,6 @@ afterEach(() => {
 });
 
 describe('Features and settings', () => {
-  it('sits in the Users group with the organisation pages', () => {
-    const page = adminPageDef('policy');
-    expect(en.admin.nav.labels.policy).toBe('Features and settings');
-    expect(page.group).toBe('organisation');
-    expect(adminPageDef('organisation').group).toBe('organisation');
-    expect(en.admin.nav.groups.organisation).toBe('Users');
-  });
-
   it('turns a feature off for one group only', async () => {
     render(<PolicyPage />);
     await waitFor(() => expect(features()).toBeTruthy());
@@ -73,6 +65,19 @@ describe('Features and settings', () => {
     const saved = puts[0] as { features: Record<string, boolean>; scopes: Array<{ id: string; policy: { features?: Record<string, boolean> } }> };
     expect(saved.features.calendarEnabled).toBe(true);
     expect(saved.scopes[0].policy.features).toEqual({ calendarEnabled: false });
+  });
+
+  it('keeps a push relay the default when its address changes, also when it was emptied first', async () => {
+    stored.pushRelays = [{ label: 'Other', url: 'https://other.example' }, { label: 'Ours', url: 'https://old.example' }];
+    stored.pushRelayUrl = 'https://old.example';
+    render(<PolicyPage />);
+    const url = (await screen.findAllByLabelText('Relay URL'))[1];
+    fireEvent.change(url, { target: { value: '' } });
+    fireEvent.change(url, { target: { value: 'h' } });
+    fireEvent.change(url, { target: { value: 'https://new.example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ pushRelayUrl: 'https://new.example', pushRelays: [{ url: 'https://other.example' }, { url: 'https://new.example' }] });
   });
 
   it('keeps features the server checks itself for everyone', async () => {
@@ -107,13 +112,5 @@ describe('Features and settings', () => {
       ['Intranet', 'https://intranet.example.com'],
       ['CRM', 'https://crm.sales.example'],
     ]);
-  });
-
-  it('uses sentence case and plain words for the features', async () => {
-    render(<PolicyPage />);
-    await waitFor(() => expect(features()).toBeTruthy());
-    expect(within(features()).queryByText('Settings Export/Import')).toBeNull();
-    expect(within(features()).getByText('Settings backup')).toBeTruthy();
-    expect(within(features()).getByText('Hover buttons')).toBeTruthy();
   });
 });

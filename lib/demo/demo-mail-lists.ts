@@ -127,11 +127,29 @@ export class DemoMailLists extends DemoDomain {
     return this.data.emails.filter(e => e.mailboxIds[mailboxId]);
   }
 
+  async getSentRecipients(mailboxId: string, accountId?: string, limit: number = 300): Promise<Email[]> {
+    return (await this.getEmails(mailboxId, accountId, limit, 0)).emails;
+  }
+
   async getEmail(emailId: string, _accountId?: string, _options?: { throwOnError?: boolean }): Promise<Email | null> {
     // A copy, as a server sends: the app stamps what it opens (a scheduled
     // send's fields), which must not stick to the stored message.
     const email = this.data.emails.find(e => e.id === emailId);
     return email ? structuredClone(email) : null;
+  }
+
+  async getEmailHeaders(emailId: string, names: readonly string[], _accountId?: string): Promise<Record<string, string[]> | null> {
+    const email = this.data.emails.find(e => e.id === emailId);
+    if (!email) return null;
+    const headers = (email.headers && !Array.isArray(email.headers) ? email.headers : {}) as Record<string, string | string[]>;
+    const out: Record<string, string[]> = {};
+    for (const name of names) {
+      const key = Object.keys(headers).find(k => k.toLowerCase() === name.toLowerCase());
+      if (!key) continue;
+      const value = headers[key];
+      out[name] = Array.isArray(value) ? [...value] : [value];
+    }
+    return out;
   }
 
   async getTagCounts(tagIds: string[], accountId?: string, excludeMailboxIds?: string[]): Promise<Record<string, { total: number; unread: number }>> {

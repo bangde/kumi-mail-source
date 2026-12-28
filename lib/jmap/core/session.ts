@@ -98,6 +98,19 @@ function absoluteOrigin(url: string | undefined): string | null {
   }
 }
 
+/**
+ * The cache mode of an authenticated request: 'no-store', except for a POST
+ * (an API call or an upload) in Chromium. Chromium keeps no answer to a fetch()
+ * POST in its HTTP cache whatever the mode, and any mode but 'default' makes
+ * it skip its CORS preflight cache as well, so a JMAP server on another origin
+ * was asked OPTIONS before every call: a second round trip each time. Only
+ * Chromium exposes navigator.userAgentData; elsewhere a POST keeps 'no-store'.
+ */
+export function requestCacheMode(method: string | undefined): RequestCache {
+  const chromium = typeof navigator !== 'undefined' && 'userAgentData' in navigator;
+  return chromium && method?.toUpperCase() === 'POST' ? 'default' : 'no-store';
+}
+
 const READ_ONLY_METHOD = /\/(?:get|query|changes|queryChanges|parse)$|^Core\/echo$/;
 
 /**
@@ -141,6 +154,9 @@ export abstract class SessionConnection {
    * rather than a permanently spinning UI.
    */
   protected static readonly REQUEST_TIMEOUT_MS = 30_000;
+
+  /** The pause before the one retry of a request the network dropped. */
+  static NETWORK_RETRY_DELAY_MS = 1_000;
 
   /**
    * How long an access token counts as good after the server last accepted
@@ -362,7 +378,8 @@ export abstract class SessionConnection {
 
     try {
       // The browser's cache isn't encrypted, and Stalwart lets it keep a download for a year.
-      const response = await fetch(url, { ...this.withCredentials(init), cache: 'no-store', headers, signal: controller.signal });
+      const cache = requestCacheMode(init?.method);
+      const response = await fetch(url, { ...this.withCredentials(init), cache, headers, signal: controller.signal });
       if (stopWatching) setTimeout(stopWatching, timeoutMs);
       return response;
     } catch (error) {
@@ -375,6 +392,14 @@ export abstract class SessionConnection {
   }
 
   /** `fetch` with the session's credentials, deadlines, refusal holds and token renewal. */
+  /** On a 429: holds further requests for as long as the server asks (a transfer's own limit holds none) and throws. */
+  private throwIfRateLimited(response: Response, transfer?: boolean): void {
+    if (response.status !== 429) return;
+    const retryAfterMs = SessionConnection.parseRetryAfter(response);
+    if (!transfer) this.setRateLimited(retryAfterMs);
+    throw new RateLimitError(retryAfterMs, response.headers.get('Retry-After'));
+  }
+
   protected async authenticatedFetch(
     url: string,
     init?: Parameters<typeof fetch>[1],
@@ -411,16 +436,14 @@ export abstract class SessionConnection {
       // written (a reset, a proxy dropping the response): only a request that
       // changes nothing may be replayed.
       if (!isReplaySafeRequest(init)) throw error;
-      await new Promise(r => setTimeout(r, 1000));
+      // The caller cancelled it: there is nothing to replay.
+      if (init?.signal?.aborted) throw error;
+      await new Promise(r => setTimeout(r, SessionConnection.NETWORK_RETRY_DELAY_MS));
       response = await this.timedFetch(url, init, headers, timeoutMs);
     }
 
     // Handle 429 rate limiting - stop immediately, do not retry
-    if (response.status === 429) {
-      const retryAfterMs = SessionConnection.parseRetryAfter(response);
-      if (!opts?.transfer) this.setRateLimited(retryAfterMs);
-      throw new RateLimitError(retryAfterMs, response.headers.get('Retry-After'));
-    }
+    this.throwIfRateLimited(response, opts?.transfer);
 
     // Only the session and the API URL: an upload or a download may be refused
     // for one account or blob the login can't reach.
@@ -467,6 +490,8 @@ export abstract class SessionConnection {
           this.reconnecting = false;
         }
       }
+      // The repeated request may be the one the server had enough of.
+      this.throwIfRateLimited(response, opts?.transfer);
     }
 
     // A redirected answer may have lost the Authorization header on the way
@@ -589,16 +614,8 @@ export abstract class SessionConnection {
    * banning the address), nothing goes out until the wait is over.
    */
   protected async resendSessionRequest(url: string): Promise<Response> {
-    const response = await fetch(url, this.withCredentials({
-      method: 'GET',
-      cache: 'no-store',
-      headers: { 'Authorization': this.authHeader },
-    }));
-    if (response.status === 429) {
-      const retryAfterMs = SessionConnection.parseRetryAfter(response);
-      this.setRateLimited(retryAfterMs);
-      throw new RateLimitError(retryAfterMs, response.headers.get('Retry-After'));
-    }
+    const response = await this.timedFetch(url, { method: 'GET', cache: 'no-store' }, { 'Authorization': this.authHeader }, SessionConnection.REQUEST_TIMEOUT_MS);
+    this.throwIfRateLimited(response);
     return response;
   }
 

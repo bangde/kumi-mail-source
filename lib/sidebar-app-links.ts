@@ -6,19 +6,15 @@ import { usePolicyStore } from '@/stores/policy-store';
 import { useSidebarAppFramesStore } from '@/stores/sidebar-app-frames-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useUIStore } from '@/stores/ui-store';
+import { parseHttpUrl } from '@/lib/http-url';
 
 /**
  * A web address as the browser parses it, or null for anything else, nothing
  * parseable, or one with a user name or password (never an app's link).
  */
 function webUrl(href: string): URL | null {
-  try {
-    const url = new URL(href);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-    return url.username || url.password ? null : url;
-  } catch {
-    return null;
-  }
+  const url = parseHttpUrl(href);
+  return url?.username || url?.password ? null : url;
 }
 
 /** Whether a path lies at or below an app's path, by whole segments. */
@@ -115,7 +111,8 @@ export function gateAppLinkClick(
   extra: Partial<ExternalLinkContext> = {},
 ): void {
   const link = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-  const href = link?.getAttribute('href')?.trim() ?? '';
+  // A page link gatePageLinks pointed at the open-link page keeps its own address aside.
+  const href = (link?.getAttribute('data-link-href') ?? link?.getAttribute('href'))?.trim() ?? '';
   if (!link || !isPlainLinkClick(event) || !/^https?:/i.test(href)
     || (!linkCheckActive() && !sidebarTarget(normaliseLinkHref(href)))) {
     gateLinkClick(event, extra);

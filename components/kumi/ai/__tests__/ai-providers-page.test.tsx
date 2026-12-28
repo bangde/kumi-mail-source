@@ -1,7 +1,9 @@
+import { existsSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROVIDER_IDS, type ProviderId } from '@/lib/kumi/assistant/catalog';
+import { PROVIDERS, PROVIDER_IDS, type ProviderId } from '@/lib/kumi/assistant/catalog';
 import { defaultSettings } from '@/lib/kumi/assistant/settings';
+import { COUNTRIES, countryName, findCountries, unlisted } from '../countries';
 import type { AiView } from '../types';
 
 const apiFetch = vi.hoisted(() => vi.fn());
@@ -36,6 +38,7 @@ beforeEach(() => {
     const body = init.body ? JSON.parse(String(init.body)) : {};
     if (init.method !== 'GET') sent.push({ method: init.method!, body });
     if (init.method === 'PUT') view = { ...view, settings: body };
+    if (body.action === 'models') return Response.json({ ok: true, models: ['gpt-6.2-sol', 'other-one', 'other-two'] });
     if (body.action === 'try') return Response.json(answers[body.provider]);
     return Response.json(view);
   });
@@ -54,6 +57,61 @@ describe('AI providers page', () => {
     fireEvent.click(grok.getByRole('button', { name: 'Save key' }));
     await waitFor(() => expect(field.value).toBe(''));
     expect(sent).toEqual([{ method: 'POST', body: { action: 'set-key', provider: 'grok', key: KEY } }]);
+  });
+  it('shows every loaded model, also when one is already chosen', async () => {
+    render(<AiProvidersPage />);
+    const openai = within(await card('openai'));
+    fireEvent.click(openai.getByRole('button', { name: 'Set up' }));
+    fireEvent.click(openai.getByRole('button', { name: 'Load list' }));
+    expect(await openai.findByText(/3 models found/)).toBeInTheDocument();
+    const menu = openai.getByLabelText('OpenAI model') as HTMLSelectElement;
+    expect([...menu.options].map((o) => o.value)).toEqual(expect.arrayContaining([view.settings.providers.openai.model, 'other-one', 'other-two']));
+    fireEvent.change(menu, { target: { value: 'other-two' } });
+    expect(menu.value).toBe('other-two');
+    expect(openai.getByText('Save your changes first, then load the list.')).toBeInTheDocument();
+    fireEvent.change(menu, { target: { value: [...menu.options].at(-1)!.value } });
+    fireEvent.change(openai.getByLabelText('OpenAI model'), { target: { value: 'my-own' } });
+    fireEvent.click(openai.getByRole('button', { name: 'Back to the list' }));
+    expect((openai.getByLabelText('OpenAI model') as HTMLSelectElement).value).toBe('my-own');
+  });
+  it('never calls a provider without a key the main one', async () => {
+    view.keys.claude = { state: 'missing', ready: false };
+    view.settings.providers.openai.inUse = true;
+    render(<AiProvidersPage />);
+    expect(within(await card('claude')).getByText('On, but skipped')).toBeInTheDocument();
+    expect(within(await card('claude')).queryByText('Main')).toBeNull();
+    expect(within(await card('openai')).getByText('Main')).toBeInTheDocument();
+  });
+  it('counts a test at once', async () => {
+    render(<AiProvidersPage />);
+    const openai = within(await card('openai'));
+    fireEvent.click(openai.getByRole('button', { name: 'Set up' }));
+    view = { ...view, usage: { ...view.usage, openai: { today: { ...NONE, requests: 1 }, last30: NONE } } };
+    fireEvent.click(openai.getByRole('button', { name: 'Test' }));
+    expect(await openai.findByText(/It works/)).toBeInTheDocument();
+    expect(await openai.findByText(/1 request today/)).toBeInTheDocument();
+  });
+  it('says when the sign-in has run out, and keeps the typed key', async () => {
+    render(<AiProvidersPage />);
+    const grok = within(await card('grok'));
+    fireEvent.click(grok.getByRole('button', { name: 'Set up' }));
+    const field = grok.getByLabelText('Grok key') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: KEY } });
+    apiFetch.mockResolvedValueOnce(Response.json({ error: 'Session expired' }, { status: 401 }));
+    fireEvent.click(grok.getByRole('button', { name: 'Save key' }));
+    expect(await grok.findByText(/Your admin sign-in has run out/)).toBeInTheDocument();
+    expect(field.value).toBe(KEY);
+  });
+  it('says why a list can\'t be loaded', async () => {
+    render(<AiProvidersPage />);
+    const grok = within(await card('grok'));
+    fireEvent.click(grok.getByRole('button', { name: 'Set up' }));
+    expect(grok.getByRole('button', { name: 'Load list' })).toBeDisabled();
+    expect(grok.getByText('Save a key first, then load the list.')).toBeInTheDocument();
+    const cloud = within(await card('gemini-cloud'));
+    fireEvent.click(cloud.getByRole('button', { name: 'Set up' }));
+    expect(cloud.queryByRole('button', { name: 'Load list' })).toBeNull();
+    expect(cloud.getByText('Google Cloud gives no list to load.')).toBeInTheDocument();
   });
   it('compares the ready providers side by side and puts the best one first', async () => {
     render(<AiProvidersPage />);
@@ -74,16 +132,57 @@ describe('AI providers page', () => {
   it('shows why nobody gets the AI while the server locks it off', async () => {
     view.lockedOff = true;
     render(<AiProvidersPage />);
-    expect(await screen.findByText(/Locked off by KUMI_ASSISTANT_AI/)).toBeInTheDocument();
+    expect(await screen.findByText(/Locked off on the server for now/)).toBeInTheDocument();
   });
   it('marks a provider whose rules leave out a company\'s country', async () => {
     view.settings.companies = [{ name: 'HK office', mailboxes: ['*@hk.test'], countries: ['HK'], allowed: ['claude'] }];
     render(<AiProvidersPage />);
     const company = within(await screen.findByTestId('ai-company'));
-    expect(company.getAllByText('Not for HK').length).toBeGreaterThan(2);
-    const countries = company.getByLabelText('HK office: countries') as HTMLInputElement;
-    fireEvent.change(countries, { target: { value: 'th, ' } });
-    expect(countries.value).toBe('TH, ');
+    expect(company.getAllByText('Not for Hong Kong').length).toBeGreaterThan(2);
+    fireEvent.click(company.getByRole('button', { name: 'Add a country for HK office' }));
+    const panel = within(company.getByRole('group', { name: 'HK office: countries' }));
+    fireEvent.change(panel.getByLabelText('Find a country'), { target: { value: 'thai' } });
+    fireEvent.click(panel.getByRole('checkbox', { name: 'Thailand' }));
+    fireEvent.click(company.getByRole('button', { name: 'Remove Hong Kong' }));
     expect(company.queryByText(/^Not for/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /save.?changes/i }));
+    await waitFor(() => expect(sent.at(-1)?.method).toBe('PUT'));
+    expect((sent.at(-1)!.body.companies as { countries: string[] }[])[0].countries).toEqual(['TH']);
+  });
+
+  it('picks a provider\'s countries by name, and warns about one its rules leave out', async () => {
+    render(<AiProvidersPage />);
+    const claude = within(await card('claude'));
+    fireEvent.click(claude.getByRole('button', { name: 'Set up' }));
+    expect(claude.getByText('Hong Kong: not allowed')).toBeInTheDocument();
+    expect(claude.getByText('and 23 other countries')).toBeInTheDocument();
+    fireEvent.click(claude.getByRole('button', { name: 'Change the countries for Claude' }));
+    fireEvent.click(claude.getByRole('checkbox', { name: 'Hong Kong' }));
+    expect(claude.getByRole('status')).toHaveTextContent('Hong Kong is not in the suggested list. Anthropic may not allow it');
+    expect(claude.queryByText('Hong Kong: not allowed')).toBeNull();
+    // A region opens with the chosen ones first, and a tick doesn't move them.
+    fireEvent.click(claude.getByRole('button', { name: /^Oceania/ }));
+    expect(claude.getAllByRole('checkbox').slice(2, 5).map((box) => box.closest('label')!.textContent)).toEqual(['Australia', 'New Zealand', 'Cook Islands']);
+    fireEvent.click(claude.getByRole('checkbox', { name: 'Australia' }));
+    expect(claude.getAllByRole('checkbox')[2].closest('label')).toHaveTextContent('Australia');
+    fireEvent.click(claude.getByRole('button', { name: 'Back to the suggested list' }));
+    expect(claude.getByText('Hong Kong: not allowed')).toBeInTheDocument();
+    fireEvent.click(claude.getByRole('button', { name: 'Done' }));
+    expect(claude.getByRole('button', { name: 'Change the countries for Claude' })).toHaveFocus();
+    expect(claude.queryByLabelText('Find a country')).toBeNull();
+  });
+});
+
+describe('countries', () => {
+  it('has a flag for every country, none twice, and every country the providers suggest', () => {
+    expect(new Set(COUNTRIES).size).toBe(COUNTRIES.length);
+    expect(COUNTRIES.filter((code) => !existsSync(`public/branding/kumi/flags/${code.toLowerCase()}.svg`) || countryName(code) === code)).toEqual([]);
+    expect(PROVIDER_IDS.flatMap((id) => unlisted(PROVIDERS[id].countries)).filter((code) => code !== '*')).toEqual([]);
+  });
+  it('finds by part of the name, without accents, and by code', () => {
+    expect(findCountries(' turk')).toEqual(expect.arrayContaining(['TR', 'TM']));
+    expect(findCountries('cote')).toEqual(['CI']);
+    expect(findCountries('hk')).toEqual(['HK']);
+    expect(findCountries('zzz')).toEqual([]);
   });
 });

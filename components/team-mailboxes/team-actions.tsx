@@ -9,7 +9,7 @@
  * the message. Try again."
  */
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { create } from 'zustand';
 import type { Email } from '@/lib/jmap/types';
@@ -17,16 +17,18 @@ import type { IJMAPClient } from '@/lib/jmap/client-interface';
 import { Check, CheckCircle, RotateCcw, UserCheck, UserMinus, UserPlus, X } from '@/components/icons';
 import { Avatar } from '@/components/ui/avatar';
 import { useTeamPeople } from '@/hooks/use-team-people';
+import { useQuietState } from '@/hooks/use-quiet-state';
+import { useIsPhoneViewport } from '@/components/ui/anchored-popover';
 import { shortName } from '@/lib/team-mailboxes/names';
 import { cn } from '@/lib/cn';
 import { toast } from '@/stores/toast-store';
 import { toastWithUndo } from '@/lib/email-action-toast';
 import { emailKeyFor } from '@/lib/thread-utils';
-import { useEmailStore } from '@/stores/email-store';
 import { assignedTo, assigneesOf, isDone } from '@/lib/team-mailboxes/keywords';
 import type { TeamRef } from '@/lib/team-mailboxes/team';
 import type { Person } from '@/lib/team-mailboxes/names';
 import {
+  assign,
   assignToMe,
   markDone,
   reopen,
@@ -37,8 +39,11 @@ import {
   type AssignmentResult,
 } from '@/stores/team-mailbox-store';
 import type { MessageActionEntry } from '@/components/email/message-actions';
-import { AssignDialog } from './assign-dialog';
+import { AssignDialog, type AssignablePerson } from './assign-dialog';
+import { AssignPopover, type PopoverAnchorRect } from './assign-popover';
 import { useTeamOf, type TeamContext } from './use-team';
+import { useEmailStoreApi } from '@/hooks/use-email-store-api';
+import type { StoreGet } from '@/stores/email/types';
 
 type ActionEmail = Pick<Email, 'id' | 'threadId' | 'messageId' | 'subject' | 'keywords' | 'mailboxIds' | 'sourceClientAccountId' | 'sourceAccountId'>;
 
@@ -61,10 +66,10 @@ const useAssignRequest = create<{ request: AssignRequest | null }>()(() => ({ re
  * Whether the user may change the message's keywords: not in an account
  * shared read-only, and not where its folder says no.
  */
-function maySetKeywords(email: ActionEmail, accountId: string, client: TeamContext['client']): boolean {
+function maySetKeywords(get: StoreGet, email: ActionEmail, accountId: string, client: TeamContext['client']): boolean {
   if (client.getAccountInfo?.(accountId)?.isReadOnly === true) return false;
   const ids = Object.keys(email.mailboxIds ?? {}).filter((id) => email.mailboxIds[id]);
-  const mailboxes = useEmailStore.getState().mailboxes;
+  const mailboxes = get().mailboxes;
   const folders = mailboxes.filter((m) => m.accountId === accountId && (ids.includes(m.originalId ?? m.id) || ids.includes(m.id)));
   return folders.length === 0 || folders.some((m) => m.myRights?.maySetKeywords !== false);
 }
@@ -80,37 +85,38 @@ function asAssignable(email: ActionEmail): AssignableEmail {
   };
 }
 
-function applyRow(context: TeamContext, email: ActionEmail, keywords: Record<string, boolean>): void {
-  useEmailStore.getState().setEmailKeywordsLocal(email.id, keywords, emailKeyFor(email), {
+function applyRow(get: StoreGet, context: TeamContext, email: ActionEmail, keywords: Record<string, boolean>): void {
+  get().setEmailKeywordsLocal(email.id, keywords, emailKeyFor(email), {
     clientAccountId: context.ref.loginId, accountId: context.ref.accountId,
   });
 }
 
 /** Runs one change and tells the user; Undo puts the message back as it was. */
 export async function run(
-  context: TeamContext,
+  get: StoreGet, context: TeamContext,
   email: ActionEmail,
   change: () => Promise<AssignmentResult>,
   texts: { done: (r: AssignmentResult) => string; failed: string; undo: string },
-): Promise<void> {
+): Promise<AssignmentResult | null> {
   let result: AssignmentResult;
   try {
     result = await change();
   } catch {
     toast.error(texts.failed);
-    return;
+    return null;
   }
-  if (!result.changed) return;
-  applyRow(context, email, result.keywords as Record<string, boolean>);
+  if (!result.changed) return result;
+  applyRow(get, context, email, result.keywords as Record<string, boolean>);
   const before = { ...(email.keywords ?? {}) };
   toastWithUndo(texts.done(result), {
     label: texts.undo,
     onClick: () => {
       void result.undo()
-        .then(() => applyRow(context, email, before))
+        .then(() => applyRow(get, context, email, before))
         .catch(() => toast.error(texts.failed));
     },
   });
+  return result;
 }
 
 /**
@@ -119,17 +125,17 @@ export async function run(
  * user may not change the message or everyone mentioned has it already.
  */
 export function assignMentioned(
-  context: TeamContext,
+  get: StoreGet, context: TeamContext,
   email: ActionEmail,
   ids: readonly string[],
   people: Readonly<Record<string, Person>>,
   texts: { done: (r: AssignmentResult) => string; failed: string; undo: string },
 ): Promise<void> {
-  if (!maySetKeywords(email, context.ref.accountId, context.client)) return Promise.resolve();
+  if (!maySetKeywords(get, email, context.ref.accountId, context.client)) return Promise.resolve();
   const current = assigneesOf(email.keywords);
   const missing = [...new Set(ids.map((id) => id.toLowerCase()))].filter((id) => !current.includes(id));
   if (missing.length === 0) return Promise.resolve();
-  return run(context, email, () => setAssignees(context.ref.key, asAssignable(email), [...current, ...missing], people), texts);
+  return run(get, context, email, () => setAssignees(context.ref.key, asAssignable(email), [...current, ...missing], people), texts).then(() => undefined);
 }
 
 export function useTexts() {
@@ -158,10 +164,11 @@ export function useTexts() {
  * feature on, and where the folder doesn't let the user change messages.
  */
 export function useTeamActions(email: ActionEmail | null | undefined): MessageActionEntry[] {
+  const emailStore = useEmailStoreApi();
   const context = useTeamOf(email ?? null);
   const texts = useTexts();
   return useMemo(() => {
-    if (!context || !email || !maySetKeywords(email, context.ref.accountId, context.client)) return [];
+    if (!context || !email || !maySetKeywords(emailStore.getState, email, context.ref.accountId, context.client)) return [];
     const selfId = context.client.getAccountId().toLowerCase();
     const keywords = email.keywords ?? {};
     const mine = assignedTo(keywords, selfId);
@@ -169,7 +176,7 @@ export function useTeamActions(email: ActionEmail | null | undefined): MessageAc
     const done = isDone(keywords);
     const target = asAssignable(email);
     const go = (change: () => Promise<AssignmentResult>) => () => {
-      void run(context, email, change, { done: texts.doneText, failed: texts.failed, undo: texts.undo });
+      void run(emailStore.getState, context, email, change, { done: texts.doneText, failed: texts.failed, undo: texts.undo });
     };
     const entries: MessageActionEntry[] = [];
     if (!mine) entries.push({ kind: 'item', key: TEAM_ACTION_KEYS.assignMe, icon: UserCheck, label: texts.t('assign_to_me'), run: go(() => assignToMe(context.ref.key, target)), testId: 'team-assign-me' });
@@ -186,6 +193,7 @@ export function useTeamActions(email: ActionEmail | null | undefined): MessageAc
 
 /** The Assign to… dialog for whichever surface asked; mounted once in the mail app. */
 export function TeamAssignDialogHost() {
+  const emailStore = useEmailStoreApi();
   const request = useAssignRequest((s) => s.request);
   const texts = useTexts();
   if (!request) return null;
@@ -194,17 +202,128 @@ export function TeamAssignDialogHost() {
   const onSave = (ids: string[], people: Record<string, { name: string; email: string }>) => {
     const named: Record<string, Person> = {};
     for (const [id, p] of Object.entries(people)) named[id] = { name: p.name, email: p.email };
-    void run(context, email, () => setAssignees(context.ref.key, asAssignable(email), ids, named), { done: texts.doneText, failed: texts.failed, undo: texts.undo });
+    void run(emailStore.getState, context, email, () => setAssignees(context.ref.key, asAssignable(email), ids, named), { done: texts.doneText, failed: texts.failed, undo: texts.undo });
   };
   return <AssignDialog isOpen onClose={close} onSave={onSave} assigned={assigneesOf(email.keywords)} team={context.ref} client={context.client as IJMAPClient} />;
 }
 
-/** For tests. */
-export function resetAssignRequest(): void {
-  useAssignRequest.setState({ request: null });
-}
-
 export type { TeamRef };
+
+/**
+ * Anchored instant-toggle Assign popover state and serialized write queue,
+ * shared by the subject's Assign pill (TeamAssigneeLine) and the row hover
+ * strip's Assign to… button (EmailHoverActions). Falls back to the modal
+ * AssignDialog on mobile or when no trigger rect is available.
+ */
+export function useTeamAssignPopover(email: ActionEmail | null | undefined) {
+  const emailStore = useEmailStoreApi();
+  const context = useTeamOf(email ?? null);
+  const texts = useTexts();
+  const isMobile = useIsPhoneViewport();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [popoverAnchor, setPopoverAnchor] = useQuietState<PopoverAnchorRect | null>(null);
+  const emailIdRef = useRef<string | null>(email?.id ?? null);
+  const latestKeywordsRef = useRef<Record<string, boolean>>({ ...(email?.keywords ?? {}) });
+  const inFlightRef = useRef(0);
+  const queueRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  useEffect(() => {
+    const nextId = email?.id ?? null;
+    if (emailIdRef.current !== nextId) {
+      emailIdRef.current = nextId;
+      setPopoverAnchor(null);
+      inFlightRef.current = 0;
+      queueRef.current = Promise.resolve();
+      latestKeywordsRef.current = { ...(email?.keywords ?? {}) };
+      return;
+    }
+    if (inFlightRef.current === 0) {
+      latestKeywordsRef.current = { ...(email?.keywords ?? {}) };
+    }
+  }, [email?.id, email?.keywords, setPopoverAnchor]);
+
+  const writable = !!context && !!email && maySetKeywords(emailStore.getState, email, context.ref.accountId, context.client);
+  const ids = assigneesOf(email?.keywords ?? {});
+  const isOpen = writable && popoverAnchor !== null;
+  const enqueueChange = (build: (latest: AssignableEmail) => Promise<AssignmentResult>): Promise<AssignmentResult | null> => {
+    if (!context || !email) return Promise.resolve(null);
+    const messageId = email.id;
+    inFlightRef.current += 1;
+    const task = queueRef.current.then(async () => {
+      if (emailIdRef.current !== messageId) return null;
+      const latestEmail: ActionEmail = { ...email, keywords: latestKeywordsRef.current };
+      const result = await run(
+        emailStore.getState, context,
+        latestEmail,
+        () => build(asAssignable(latestEmail)),
+        { done: texts.doneText, failed: texts.failed, undo: texts.undo },
+      );
+      if (result && emailIdRef.current === messageId) {
+        latestKeywordsRef.current = { ...(result.keywords as Record<string, boolean>) };
+      }
+      return result;
+    }).finally(() => {
+      if (emailIdRef.current === messageId) {
+        inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+      }
+    });
+    queueRef.current = task.catch(() => null);
+    return task;
+  };
+
+  const toggleFrom = (element?: HTMLElement | null) => {
+    if (!context || !email || !writable) return;
+    if (isMobile) {
+      useAssignRequest.setState({ request: { context, email } });
+      return;
+    }
+    if (popoverAnchor) {
+      setPopoverAnchor(null);
+      return;
+    }
+    const targetEl = element ?? triggerRef.current;
+    const rect = targetEl?.getBoundingClientRect();
+    if (rect) {
+      setPopoverAnchor({
+        top: rect.top,
+        bottom: rect.bottom,
+        left: rect.left,
+        right: rect.right,
+        width: rect.width,
+        height: rect.height,
+      });
+    } else {
+      useAssignRequest.setState({ request: { context, email } });
+    }
+  };
+
+  const close = () => setPopoverAnchor(null);
+
+  const handleToggle = (person: AssignablePerson, shouldAssign: boolean) =>
+    enqueueChange((latest) =>
+      shouldAssign
+        ? assign(context!.ref.key, latest, person.id, person.name || person.email ? { name: person.name, email: person.email } : undefined)
+        : unassignPerson(context!.ref.key, latest, person.id),
+    );
+
+  const handleClear = () =>
+    enqueueChange((latest) => unassign(context!.ref.key, latest));
+
+  const popover = isOpen && context ? (
+    <AssignPopover
+      anchorRect={popoverAnchor}
+      anchorRef={triggerRef}
+      onClose={close}
+      assigned={ids}
+      onToggle={handleToggle}
+      onClearAll={handleClear}
+      team={context.ref}
+      client={context.client as IJMAPClient}
+    />
+  ) : null;
+
+  return { triggerRef, isOpen, toggleFrom, close, popover };
+}
 
 /**
  * Under the subject of a team mail: who has it, each with an x that takes
@@ -213,9 +332,11 @@ export type { TeamRef };
  * outside a team mailbox.
  */
 export function TeamAssigneeLine({ email, className }: { email: ActionEmail | null | undefined; className?: string }) {
+  const emailStore = useEmailStoreApi();
   const context = useTeamOf(email ?? null);
   const texts = useTexts();
   const people = useTeamPeople(context?.ref ?? null, context?.client ?? null);
+  const assignPopover = useTeamAssignPopover(email);
   const ids = assigneesOf(email?.keywords ?? {});
   const unknownKey = ids.filter((id) => !people.byId(id)?.name && !people.byId(id)?.email).join(' ');
   const { lookUp } = people;
@@ -225,13 +346,13 @@ export function TeamAssigneeLine({ email, className }: { email: ActionEmail | nu
   }, [unknownKey, lookUp]);
   if (!context || !email) return null;
   const { t } = texts;
-  const writable = maySetKeywords(email, context.ref.accountId, context.client);
+  const writable = maySetKeywords(emailStore.getState, email, context.ref.accountId, context.client);
   const done = isDone(email.keywords);
   if (!writable && ids.length === 0 && !done) return null;
   const selfId = context.client.getAccountId().toLowerCase();
   const target = asAssignable(email);
   const go = (change: () => Promise<AssignmentResult>) => {
-    void run(context, email, change, { done: texts.doneText, failed: texts.failed, undo: texts.undo });
+    void run(emailStore.getState, context, email, change, { done: texts.doneText, failed: texts.failed, undo: texts.undo });
   };
   // The user first, then in the order the keywords came.
   const ordered = [...ids].sort((a, b) => Number(b === selfId) - Number(a === selfId));
@@ -268,15 +389,24 @@ export function TeamAssigneeLine({ email, className }: { email: ActionEmail | nu
       })}
       {writable && (
         <button
+          ref={assignPopover.triggerRef}
           type="button"
-          className="inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-border px-2.5 text-xs text-muted-foreground hover:border-solid hover:text-foreground"
-          onClick={() => useAssignRequest.setState({ request: { context, email } })}
+          aria-haspopup="dialog"
+          aria-expanded={assignPopover.isOpen}
+          className={cn(
+            'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors',
+            assignPopover.isOpen
+              ? 'border-ring bg-muted text-foreground'
+              : 'border-dashed border-border text-muted-foreground hover:border-solid hover:text-foreground',
+          )}
+          onClick={(e) => assignPopover.toggleFrom(e.currentTarget)}
           data-testid="team-line-assign"
         >
           <UserPlus className="h-3.5 w-3.5" />
           {t('add_assignee')}
         </button>
       )}
+      {assignPopover.popover}
       {(writable || done) && (
         <button
           type="button"

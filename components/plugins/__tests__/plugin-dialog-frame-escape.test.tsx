@@ -6,15 +6,17 @@ import type { InstalledPlugin } from '@/lib/plugin-types';
 // its fields hears of Escape through a message from the frame. The real slot
 // and bridge here: only the frame's document is missing.
 
-vi.mock('next-intl', () => ({ useTranslations: () => (key: string) => key }));
 vi.mock('@/lib/plugin-sandbox/host-api', () => ({ dispatchApiCall: vi.fn(async () => 'ok') }));
-vi.mock('@/lib/plugin-sandbox/host-theme', () => ({ snapshotHostTheme: () => ({ dark: false }) }));
+vi.mock('@/lib/plugin-sandbox/host-theme', () => ({ snapshotHostTheme: () => ({ dark: false }), MIRRORED_ROOT_ATTRIBUTES: [] }));
 
 const plugin: InstalledPlugin = {
   id: 'p', name: 'P', version: '1.0.0', author: '', description: '', type: 'ui-extension',
   permissions: [], grantedPermissions: [], entrypoint: 'index.js', enabled: true, status: 'running', settings: {},
 };
 vi.mock('@/lib/plugin-sandbox/registry', () => ({
+  // The phone panel views beside the dialogs ask which plugins offer panels: none here.
+  subscribe: () => () => {},
+  offersForSlot: ((none: never[]) => () => none)([]),
   get: () => ({
     plugin, code: '', tier: 'untrusted', background: {},
     slotOffers: [{ name: 'plugin-dialog', hasShouldShow: false, order: 100 }],
