@@ -1,7 +1,7 @@
 {
   "id": "kumi-crew",
   "name": "Kumi Crew",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "Kumi Crew",
   "description": "Kumi Mail look: coral accent, Space Grotesk headings, Inter text, light and dark.",
   "type": "theme",
@@ -21,7 +21,7 @@
       "card-foreground": "#14141A",
       "popover": "#FFFFFF",
       "popover-foreground": "#14141A",
-      "primary": "#EF5D4F",
+      "primary": "#C2410C",
       "primary-foreground": "#FFFFFF",
       "secondary": "#F4F4F7",
       "secondary-foreground": "#14141A",

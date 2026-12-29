@@ -40,6 +40,7 @@ const CATALOG_LOADERS: Record<string, () => Promise<Messages>> = {
   et: () => import('@/locales/et/common.json').then((m) => withEnglishFallback(m.default)),
   fa: () => import('@/locales/fa/common.json').then((m) => withEnglishFallback(m.default)),
   fr: () => import('@/locales/fr/common.json').then((m) => withEnglishFallback(m.default)),
+  hi: () => import('@/locales/hi/common.json').then((m) => withEnglishFallback(m.default)),
   hu: () => import('@/locales/hu/common.json').then((m) => withEnglishFallback(m.default)),
   it: () => import('@/locales/it/common.json').then((m) => withEnglishFallback(m.default)),
   ja: () => import('@/locales/ja/common.json').then((m) => withEnglishFallback(m.default)),

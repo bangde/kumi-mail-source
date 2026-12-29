@@ -8,7 +8,7 @@ import { SearchableSelect, foldForSearch } from './searchable-select';
 import { flagComponents } from './flag-icons';
 
 // "Auto" in the languages of Kumi Mail's customers.
-const AUTO: Record<string, string> = { th: 'อัตโนมัติ', zh: '自动', 'zh-TW': '自動', ja: '自動', ko: '자동', vi: 'Tự động' };
+const AUTO: Record<string, string> = { th: 'อัตโนมัติ', zh: '自动', 'zh-TW': '自動', ja: '自動', ko: '자동', vi: 'Tự động', hi: 'अपने आप' };
 
 const LANGUAGES = [
   { value: 'auto', label: 'Auto' },
@@ -27,6 +27,7 @@ const LANGUAGES = [
   { value: 'es', label: 'Español' },
   { value: 'fr', label: 'Français' },
   { value: 'he', label: 'עברית' },
+  { value: 'hi', label: 'हिन्दी' },
   { value: 'it', label: 'Italiano' },
   { value: 'hu', label: 'Magyar' },
   { value: 'lv', label: 'Latviešu' },

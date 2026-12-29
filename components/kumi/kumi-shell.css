@@ -73,7 +73,7 @@ a.kumi-tab:hover { color: #F8FAFC; background: rgba(248, 250, 252, 0.07); }
 .kumi-filter { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: #A3AEC2; }
 .kumi-filter:hover { background: rgba(248, 250, 252, 0.1); color: #F8FAFC; }
 .kumi-filter.is-on { color: #FCA89F; background: rgba(239, 93, 79, 0.2); }
-.kumi-filter > span { position: absolute; top: -4px; inset-inline-end: -4px; min-width: 15px; height: 15px; border-radius: 8px; background: #EF5D4F; color: #FFF; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; }
+.kumi-filter > span { position: absolute; top: -4px; inset-inline-end: -4px; min-width: 15px; height: 15px; border-radius: 8px; background: #C2410C; color: #FFF; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; }
 
 .kumi-tools { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .kumi-topbar .kumi-tool { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: #A3AEC2; transition: background-color 0.15s, color 0.15s; }
@@ -87,8 +87,8 @@ a.kumi-tab:hover { color: #F8FAFC; background: rgba(248, 250, 252, 0.07); }
 [dir="rtl"] .kumi-topbar .kumi-account { padding: 3px 4px 3px 12px; }
 .kumi-topbar .kumi-account:hover { background: rgba(248, 250, 252, 0.07); }
 .kumi-topbar .kumi-account > span:first-child > * { width: 30px; height: 30px; font-size: 12px; }
-/* The signed-in person's initials in coral, whatever colour Bulwark picks. */
-.kumi-topbar .kumi-account > span:first-child > [style*="background"] { background-color: #EF5D4F !important; color: #FFFFFF !important; }
+/* The signed-in person's initials in the darker coral (white on #EF5D4F is hard to read), whatever colour Bulwark picks. */
+.kumi-topbar .kumi-account > span:first-child > [style*="background"] { background-color: #C2410C !important; color: #FFFFFF !important; }
 .kumi-topbar .kumi-account p { font-size: 13px; line-height: 15px; }
 .kumi-topbar .kumi-account p + p { font-size: 11px; line-height: 13px; }
 
@@ -143,10 +143,10 @@ a.kumi-tab:hover { color: #F8FAFC; background: rgba(248, 250, 252, 0.07); }
 [data-folder-drawer] .kumi-side-head { padding-top: 12px; }
 .kumi-compose {
   display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-width: 0; height: 44px; padding-inline: 16px;
-  border-radius: 10px; background: #EF5D4F; color: #FFFFFF; font-size: 15px; font-weight: 600; transition: background-color 0.15s;
+  border-radius: 10px; background: #C2410C; color: #FFFFFF; font-size: 15px; font-weight: 600; transition: background-color 0.15s;
 }
 .kumi-compose > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kumi-compose:hover { background: #E14B3D; }
+.kumi-compose:hover { background: #A8370A; }
 .kumi-side-head[data-collapsed] .kumi-compose { flex: none; width: 40px; height: 40px; padding: 0; }
 
 [data-kumi-row] [data-folder-nav] [data-section-name] > [title] {
@@ -154,6 +154,8 @@ a.kumi-tab:hover { color: #F8FAFC; background: rgba(248, 250, 252, 0.07); }
   font-size: 11px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-muted-foreground);
 }
 html[lang="th"] [data-kumi-row] [data-folder-nav] [data-section-name] > [title] { letter-spacing: 0.02em; }
+/* Hindi letters hang from one line; letter-spacing cuts it into pieces. */
+html[lang="hi"] body :is(h1, h2, [role="heading"], .kumi-list-name, .kumi-list-count, [data-section-name] > [title], [class*="tracking-"]) { letter-spacing: 0 !important; }
 
 .kumi-storage { padding: 12px 16px 2px; font-size: 12px; color: var(--color-muted-foreground); }
 .kumi-storage > div { height: 6px; margin-top: 6px; border-radius: 3px; background: #E4E4EA; overflow: hidden; }

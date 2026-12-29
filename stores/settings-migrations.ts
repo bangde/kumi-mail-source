@@ -13,6 +13,7 @@ import {
   DEFAULT_SETTINGS,
   GERMAN_ATTACHMENT_KEYWORDS_1672,
   THAI_ATTACHMENT_KEYWORDS_KUMI,
+  HINDI_ATTACHMENT_KEYWORDS_KUMI,
   booleanRecord,
   isSendDelaySeconds,
   isWritingLanguage,
@@ -195,10 +196,11 @@ export function migrateAttachmentKeywordsDefault(state: Record<string, unknown>)
   const chosen = Array.isArray(state.explicitSettings) && state.explicitSettings.includes('attachmentReminderKeywords');
   if (chosen) return;
   const current = DEFAULT_SETTINGS.attachmentReminderKeywords;
-  // Earlier built-in lists: before #1672, and before Kumi added Thai.
-  const beforeThai = current.filter((k) => !THAI_ATTACHMENT_KEYWORDS_KUMI.includes(k));
+  // Earlier built-in lists: before #1672, before Kumi added Thai, and before Hindi.
+  const beforeHindi = current.filter((k) => !HINDI_ATTACHMENT_KEYWORDS_KUMI.includes(k));
+  const beforeThai = beforeHindi.filter((k) => !THAI_ATTACHMENT_KEYWORDS_KUMI.includes(k));
   const before = beforeThai.filter((k) => !GERMAN_ATTACHMENT_KEYWORDS_1672.includes(k));
-  if (sameSettingValue(state.attachmentReminderKeywords, before) || sameSettingValue(state.attachmentReminderKeywords, beforeThai)) {
+  if ([before, beforeThai, beforeHindi].some((list) => sameSettingValue(state.attachmentReminderKeywords, list))) {
     state.attachmentReminderKeywords = [...current];
   }
   // Kumi: the signature goes above the quote unless the user picked below.

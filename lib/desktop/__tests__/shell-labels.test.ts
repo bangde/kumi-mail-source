@@ -5,6 +5,7 @@ import { createTranslator } from 'use-intl/core';
 import { shellLabels } from '../languages';
 import { certificateLabels } from '../certificate-labels';
 import { updateLabels } from '../update-labels';
+import { mergeMessages } from '@/i18n/merge-messages';
 
 /**
  * The real catalogs through the real formatter, which the vitest next-intl mock isn't.
@@ -15,7 +16,9 @@ const LOCALES_DIR = join(process.cwd(), 'locales');
 const LOCALES = readdirSync(LOCALES_DIR, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
 
 function labelsFor(locale: string): { labels: Record<string, string>; errors: string[] } {
-  const messages = JSON.parse(readFileSync(join(LOCALES_DIR, locale, 'common.json'), 'utf8'));
+  const read = (code: string) => JSON.parse(readFileSync(join(LOCALES_DIR, code, 'common.json'), 'utf8'));
+  // Kumi: Hindi leaves the desktop app's own texts out; as in the app, English is under them.
+  const messages = locale === 'hi' ? mergeMessages(read('en'), read('hi')) : read(locale);
   const errors: string[] = [];
   const t = createTranslator({
     locale,

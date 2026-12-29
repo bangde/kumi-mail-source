@@ -3,6 +3,8 @@
 
 .kumi-login {
   --kumi-coral: #EF5D4F;
+  /* Behind white text: 5.2:1, where the bright coral has 3.3:1 (WCAG asks 4.5:1). */
+  --kumi-coral-fill: #C2410C;
   --kumi-coral-text: #C2410C;
   --kumi-coral-hover: #9A3412;
   --kumi-label-bg: var(--color-card);
@@ -54,7 +56,7 @@
 .kumi-login-chip:hover { background: var(--color-muted); }
 .kumi-login-chip:focus-visible { outline: 2px solid var(--kumi-coral); outline-offset: 2px; }
 .kumi-login-chip-avatar {
-  width: 26px; height: 26px; border-radius: 50%; background: var(--kumi-coral); color: #fff;
+  width: 26px; height: 26px; border-radius: 50%; background: var(--kumi-coral-fill); color: #fff;
   display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;
 }
 
@@ -83,10 +85,10 @@
 
 .kumi-login-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 12px; }
 .kumi-login-actions > button, .kumi-login-primary {
-  width: auto; height: auto; background: var(--kumi-coral); color: #fff; border: 0;
+  width: auto; height: auto; background: var(--kumi-coral-fill); color: #fff; border: 0;
   border-radius: 100px; padding: 12px 30px; font-size: 15px; font-weight: 600; cursor: pointer;
 }
-.kumi-login-actions > button:hover, .kumi-login-primary:hover { background: #E14B3D; }
+.kumi-login-actions > button:hover, .kumi-login-primary:hover { background: #A8370A; }
 .kumi-login-actions > button svg { display: none; }
 .kumi-login-actions > button svg.animate-spin { display: inline-block; }
 .kumi-login-quiet, .kumi-login a.kumi-login-quiet {
@@ -113,6 +115,7 @@
 /* Thai: Noto Sans Thai for the script, with the latin faces around it. */
 html[lang="th"] .kumi-login { font-family: Inter, "Noto Sans Thai", sans-serif; }
 html[lang="th"] .kumi-login-title { font-family: "Space Grotesk", "Noto Sans Thai", sans-serif; letter-spacing: 0; line-height: 1.25; }
+html[lang="hi"] .kumi-login-title { letter-spacing: 0; line-height: 1.35; }
 
 /* Phone: one column, full-width button. */
 @media (max-width: 640px) {

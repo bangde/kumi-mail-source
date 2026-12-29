@@ -1,3 +1,4 @@
+/* global process, console, document */
 // Headless screenshots for Kumi Mail. Usage: node dev/shot.mjs <name> <path> [w] [h] [light|dark] [login|email-next|thai]
 // "login" = click the mock one-click sign-in first (mock mode only).
 import { createRequire } from 'node:module';

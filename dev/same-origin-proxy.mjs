@@ -1,4 +1,4 @@
-/* global console */
+/* global console, process */
 // Local-only trial proxy: one origin (http://127.0.0.1:3080) for both Bulwark and Stalwart JMAP,
 // so the browser needs no CORS from Stalwart and no cert exception. Changes nothing on the NAS.
 import http from 'node:http';

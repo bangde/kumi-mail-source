@@ -14,6 +14,7 @@ const STRINGS = {
   "ja": { unread: "未読 {count} 件", storage: "{total} 中 {used} を使用" },
   "ko": { unread: "읽지 않음 {count}개", storage: "{total} 중 {used} 사용" },
   "vi": { unread: "{count} chưa đọc", storage: "Đã dùng {used} trên {total}" },
+  "hi": { unread: "{count} अपठित", storage: "{total} में से {used} इस्तेमाल हुआ" },
 } as const;
 type Key = keyof typeof STRINGS.en;
 
@@ -41,6 +42,7 @@ const POLICY: Record<string, readonly [string, string, string, string, string]> 
   fa: ["راهنما", "حریم خصوصی", "شرایط", "خط‌مشی‌های برنامه", "راهنما و خط‌مشی‌ها"],
   fr: ["Aide", "Confidentialité", "Conditions", "Règlement du programme", "Aide et règlement"],
   he: ["עזרה", "פרטיות", "תנאים", "מדיניות התוכנית", "עזרה ומדיניות"],
+  hi: ["मदद", "गोपनीयता", "शर्तें", "कार्यक्रम नीतियाँ", "मदद और नीतियाँ"],
   hu: ["Súgó", "Adatvédelem", "Feltételek", "Programszabályzat", "Súgó és szabályzatok"],
   it: ["Guida", "Privacy", "Termini", "Norme del programma", "Guida e norme"],
   ja: ["ヘルプ", "プライバシー", "利用規約", "プログラム ポリシー", "ヘルプとポリシー"],

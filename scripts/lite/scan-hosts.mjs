@@ -54,6 +54,8 @@ export const LITE_BUNDLE_NON_REQUEST = [
   { files: /^_next\/static\/media\/pdf\.worker[^/]*\.m?js$/, why: "XML namespaces and the licence link inside pdf.js", hosts: ["www.apache.org", "www.w3.org", "www.xfa.org", "ns.adobe.com"] },
   { files: CHUNKS, why: "an XML namespace in pdf.js's viewer (web/pdf_viewer.mjs)", hosts: ["www.mozilla.org"] },
   { files: /^pst-worker\.js$/, why: "licence links in the bundled licence comments of buffer, ieee754 and long (scripts/build-pst-worker.mjs)", hosts: ["feross.org", "www.apache.org"] },
+  { files: CHUNKS, why: "the company's link on the sign-in page (components/kumi/kumi-login.tsx), opened by the reader", hosts: ["sjconsultinggroup.com"] },
+  { files: /^branding\/kumi\/fonts\/OFL-[^/]+\.txt$/, why: "licence links in the licence files of Kumi's fonts", hosts: ["scripts.sil.org"] },
 ];
 
 const RESERVED_TLDS = new Set(["example", "test", "invalid", "localhost", "local", "internal", "lan"]);

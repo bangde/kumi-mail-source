@@ -67,6 +67,7 @@ describe('setup wizard literals', () => {
     const pick = (o: Record<string, unknown>, path: string) =>
       path.split('.').reduce<unknown>((v, k) => (v as Record<string, unknown>)[k], o) as string;
     for (const locale of readdirSync(dir)) {
+      if (locale === 'hi') continue; // Kumi: Hindi has no setup texts, English shows there.
       const setup = JSON.parse(readFileSync(join(dir, locale, 'common.json'), 'utf8')).setup;
       expect.soft(pick(setup, 'read_only.body'), locale).toContain('<code>{variable}</code>');
       expect.soft(pick(setup, 'server.http_body'), locale).toContain('<code>{https}</code>');

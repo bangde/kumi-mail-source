@@ -166,6 +166,8 @@ export const LITE_API_STRING_ALLOWLIST = [
   "/api/account/stalwart/turn-off-two-step",
   // Admin shield probe - skipped in Lite (components/layout/navigation-rail.tsx).
   "/api/admin/auth",
+  // Kumi: Janet's status (hooks/use-janet-status.ts) - never asked in Lite (IS_LITE).
+  "/api/kumi-assistant",
   // In-mail Bulwark licence activation banner - gated by IS_LITE.
   "/api/admin/license",
   // Settings/policy - replaced by config.json / policy.json.

@@ -123,6 +123,21 @@ const STRINGS = {
     family: "Kumi Mail thuộc gia đình sản phẩm Kumi, của S.J Consulting Group Asia Company Limited.",
     tag: "Kumi Mail",
   },
+  hi: {
+    sign_in: "साइन इन करें",
+    welcome: "स्वागत है",
+    subtitle: "अपना मेल खोलने के लिए अपना Kumi Crew ईमेल पता इस्तेमाल करें।",
+    confirm: "आगे बढ़ने के लिए, पहले पुष्टि करें कि यह आप ही हैं।",
+    next: "आगे",
+    need_help: "मदद चाहिए?",
+    private_window: "यह आपका कंप्यूटर नहीं है? निजी विंडो में साइन इन करें।",
+    change_account: "दूसरा ईमेल पता इस्तेमाल करें",
+    help: "मदद",
+    privacy: "गोपनीयता",
+    terms: "शर्तें",
+    family: "Kumi Mail, S.J Consulting Group Asia Company Limited के Kumi परिवार का हिस्सा है।",
+    tag: "Kumi Mail",
+  },
 } as const;
 type KumiKey = keyof typeof STRINGS.en;
 

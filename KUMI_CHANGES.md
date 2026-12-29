@@ -62,7 +62,7 @@ Screenshots: `dev/start-mock.sh`, then `node dev/shots-layout.mjs` (writes `scre
 ## Kumi Assistant (plugin, panel beside the open message)
 
 - People see her as **Janet** since plugin 1.2.0, with the same face as in KCC (`src/janet.tsx`; `src/janet-looks.ts` is a copy of KCC's, change it there first). Her look follows the person's time zone. The id stays `kumi-assistant`.
-- `kumi/plugins/kumi-assistant/`: the plugin (slot `email-detail-sidebar`, sandboxed, the seven languages of `kumi/messages`). `node dev/build-plugin.mjs` packs the ZIP for Admin > Plugins. Plugins must be switched on in the admin policy (`pluginsEnabled`).
+- `kumi/plugins/kumi-assistant/`: the plugin (slot `email-detail-sidebar`, sandboxed, the eight languages of `kumi/messages`). `node dev/build-plugin.mjs` packs the ZIP for Admin > Plugins. Plugins must be switched on in the admin policy (`pluginsEnabled`).
 - AI card: summarise, draft a reply (opens the composer, never sends), spot a meeting (creates the event only after "Add to calendar", no invitations). Nothing goes to the AI before a button is pressed.
 - Twenty card: who the sender is, open opportunities, latest notes; adds a person (and company) only on "Save to Twenty".
 - `app/api/kumi-assistant/route.ts` is the only door: same origin, signed-in users of the configured mail server, daily limit per user (24 hours from the first use, in memory). Keys stay on the server and no email text is logged.
@@ -105,7 +105,7 @@ A yellow notice above a risky email, with the reasons, "Move to Spam" and "It's 
 
 ## Languages (1.2.4)
 
-Kumi's own words are translated into th, zh, zh-TW, ja, ko and vi. Bulwark's 27 other languages show those few sentences, the sign-in page's subtitle and Janet's panel in English.
+Kumi's own words are translated into th, zh, zh-TW, ja, ko and vi. Hindi came after it, see below. Bulwark's 27 other languages show those few sentences, the sign-in page's subtitle and Janet's panel in English.
 
 - `kumi/messages/<locale>.json`: Kumi's words, and settings sentences that Bulwark left in English in zh, zh-TW, ja, ko and vi. On the next merge, drop the ones Bulwark has translated since.
 - Core files touched: `components/settings/appearance-settings.tsx` (sample emails, `kumi_sample`), `components/settings/folder-settings.tsx` (drag hint for screen readers, `kumi_drag`), `components/settings/address-book-management-settings.tsx` (the "Trusted Senders" book is shown in the person's language; its name on the server stays English), `components/ui/language-switcher.tsx`, `components/layout/help-links.tsx`.
@@ -113,7 +113,18 @@ Kumi's own words are translated into th, zh, zh-TW, ja, ko and vi. Bulwark's 27 
 - `components/providers/__tests__/kumi-wording.test.ts` fails when a Kumi word is missing or a sentence is English in one of the six.
 - Help page: `../kumi-mail-pages/languages/` (`words.txt`, `python3 build.py`, result in `out/`, and an `nginx.conf` that picks the language from `?lang=` or the browser; run `nginx -t` first). Build again whenever `help.html` changes.
 - Still English: privacy, terms and program policies (they wait for the lawyer), and the admin pages Kumi added.
-- The scam warning is shown in all seven, but its word rules read English, Thai and Chinese only. Links, senders and files are checked in every language.
+- The scam warning is shown in all eight, but its word rules read English, Thai and Chinese only. Links, senders and files are checked in every language.
+
+### Hindi
+
+Bulwark has no Hindi, so the whole catalogue is ours. It is our own translation, **not yet checked by a native speaker**.
+
+- `locales/hi/common.json` (about 6,900 texts) and `kumi/messages/hi.json`. Polite form (आप), everyday words, buttons as requests ("मिटाएँ", "भेजें"). Janet is female.
+- Left out on purpose, so they show in English: the admin pages, first-time setup, the mail proxy, the desktop app, folder sync, and the company-rule pages (`HINDI_LEFT_OUT` in `lib/__tests__/translations.test.ts`). English fills every missing text.
+- Core files touched: `i18n/routing.ts`, `i18n/request.ts`, `components/providers/intl-provider.tsx`, `components/ui/language-switcher.tsx`, `components/ui/flag-icons.tsx`, `lib/plugin-sandbox/ui-kit/kit-strings.ts` and `kit-strings-extra.ts`.
+- `stores/settings-state.ts` and `stores/settings-migrations.ts`: the "you forgot the attachment" reminder knows three Hindi words; people who never changed the list get them once.
+- `components/kumi/kumi-shell.css`, `components/kumi/kumi-login.css`: no letter-spacing in Hindi (it cuts the line that joins the letters) and higher title lines.
+- On a merge, `locales/hi` gets nothing from Bulwark: translate new texts here. `lib/__tests__/translations.test.ts` names the missing ones.
 
 ## Merge of Bulwark 1.26.1 (from 1.23.0)
 

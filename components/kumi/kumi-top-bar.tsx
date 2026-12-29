@@ -22,6 +22,7 @@ import { NotificationBell } from "@/components/notifications/notification-center
 import { PluginActions } from "@/components/plugins/plugin-actions";
 import { SearchBox, type ContactSearchField } from "@/components/search/search-box";
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu";
+import { withStableHandlers } from "@/components/ui/with-stable-handlers";
 import { useAllInboxesUnread } from "@/hooks/use-all-inboxes-unread";
 import { useConfig } from "@/hooks/use-config";
 import { useContextMenu } from "@/hooks/use-context-menu";
@@ -67,9 +68,18 @@ interface KumiTopBarProps {
   activeAppId?: string | null;
 }
 
-export function KumiTopBar({
-  search, onShowShortcuts, onManageApps, onInlineApp, onCloseInlineApp, activeAppId,
-}: KumiTopBarProps) {
+/** The search's props lie flat beside the others: an object made anew on every draw would redraw the whole bar. */
+export function KumiTopBar({ search, ...rest }: KumiTopBarProps) {
+  return <StableBar {...rest} {...search} hasSearch={!!search} />;
+}
+
+const StableBar = withStableHandlers(Bar);
+
+function Bar({
+  onShowShortcuts, onManageApps, onInlineApp, onCloseInlineApp, activeAppId,
+  hasSearch, query = "", onQueryChange, onSubmit, onClear, onSelectContact, onToggleFilters, filtersOpen = false,
+  activeFilterCount = 0, disabled, onFilterAnchorChange,
+}: Omit<KumiTopBarProps, "search"> & Partial<KumiTopBarSearch> & { hasSearch: boolean }) {
   const t = useTranslations("sidebar");
   const tShell = useTranslations("shell");
   const tSearch = useTranslations("advanced_search");
@@ -169,36 +179,36 @@ export function KumiTopBar({
         })}
       </nav>
 
-      {search ? (
+      {hasSearch ? (
         <div className="kumi-search">
           <SearchBox
-            value={search.query}
-            onChange={search.onQueryChange}
-            onSubmit={search.onSubmit}
-            onClear={search.onClear}
-            onSelectContact={search.onSelectContact}
+            value={query}
+            onChange={(value) => onQueryChange?.(value)}
+            onSubmit={(value) => onSubmit?.(value)}
+            onClear={() => onClear?.()}
+            onSelectContact={(contact, field) => onSelectContact?.(contact, field)}
             onEscape={() => {
-              if (!search.filtersOpen) return false;
-              search.onToggleFilters();
+              if (!filtersOpen) return false;
+              onToggleFilters?.();
               return true;
             }}
-            disabled={search.disabled}
+            disabled={disabled}
             trailing={
               <button
                 type="button"
-                onClick={search.onToggleFilters}
-                disabled={search.disabled}
-                className={cn("kumi-filter", (search.filtersOpen || search.activeFilterCount > 0) && "is-on")}
+                onClick={onToggleFilters}
+                disabled={disabled}
+                className={cn("kumi-filter", (filtersOpen || activeFilterCount > 0) && "is-on")}
                 title={tSearch("toggle_filters")}
                 aria-label={tSearch("toggle_filters")}
-                aria-pressed={search.filtersOpen}
+                aria-pressed={filtersOpen}
               >
                 <Filter className="w-4 h-4" />
-                {!search.filtersOpen && search.activeFilterCount > 0 && <span>{search.activeFilterCount}</span>}
+                {!filtersOpen && activeFilterCount > 0 && <span>{activeFilterCount}</span>}
               </button>
             }
           />
-          <div ref={search.onFilterAnchorChange} aria-hidden="true" data-mv-filter-anchor="" className="pointer-events-none absolute inset-x-0 top-full h-0" />
+          <div ref={onFilterAnchorChange} aria-hidden="true" data-mv-filter-anchor="" className="pointer-events-none absolute inset-x-0 top-full h-0" />
         </div>
       ) : <div className="flex-1" />}
 

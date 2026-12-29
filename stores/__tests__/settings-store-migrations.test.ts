@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useSettingsStore } from '../settings-store';
 import { migrateAttachmentKeywordsDefault, migrateCalendarTasksDefault, migrateSettings } from '../settings-migrations';
-import { DEFAULT_SETTINGS, THAI_ATTACHMENT_KEYWORDS_KUMI, undoSendOptions } from '../settings-state';
+import { DEFAULT_SETTINGS, HINDI_ATTACHMENT_KEYWORDS_KUMI, THAI_ATTACHMENT_KEYWORDS_KUMI, undoSendOptions } from '../settings-state';
 import { usePolicyStore } from '../policy-store';
 import { DEFAULT_POLICY } from '@/lib/admin/types';
 
@@ -57,7 +57,7 @@ describe('German words for the attachment reminder (#1672)', () => {
   // As the composer and the quick reply match: the word anywhere in the text.
   const reminds = (text: string) => defaults().some((kw) => text.toLowerCase().includes(kw.toLowerCase()));
   const before1672 = () =>
-    defaults().filter((kw) => !['beigefügt', 'beiliegend', 'angefügt', 'in der anlage', 'als anlage', ...THAI_ATTACHMENT_KEYWORDS_KUMI].includes(kw));
+    defaults().filter((kw) => !['beigefügt', 'beiliegend', 'angefügt', 'in der anlage', 'als anlage', ...THAI_ATTACHMENT_KEYWORDS_KUMI, ...HINDI_ATTACHMENT_KEYWORDS_KUMI].includes(kw));
 
   it.each([
     'In der Anlage finden Sie das Angebot.',

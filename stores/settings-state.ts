@@ -721,6 +721,8 @@ export interface SettingsState extends AccessibilitySettings {
 export const GERMAN_ATTACHMENT_KEYWORDS_1672 = ['beigefügt', 'beiliegend', 'angefügt', 'in der anlage', 'als anlage'];
 /** Kumi: Thai. Plain แนบ is left out: it is also in words like แนบแน่น ("close"). */
 export const THAI_ATTACHMENT_KEYWORDS_KUMI = ['ไฟล์แนบ', 'เอกสารแนบ', 'แนบไฟล์', 'แนบเอกสาร', 'แนบมา', 'ที่แนบ', 'ดูไฟล์', 'ตามไฟล์'];
+/** Kumi: Hindi, in both ways Hindi is typed (अटैच, संलग्न). */
+export const HINDI_ATTACHMENT_KEYWORDS_KUMI = ['संलग्न', 'अटैच', 'साथ में भेज'];
 
 export const DEFAULT_SETTINGS = {
   // Appearance
@@ -973,6 +975,8 @@ export const DEFAULT_SETTINGS = {
     'em anexo', 'anexo',
     // Thai
     ...THAI_ATTACHMENT_KEYWORDS_KUMI,
+    // Hindi
+    ...HINDI_ATTACHMENT_KEYWORDS_KUMI,
     // Polish
     'w załączniku',
     // Russian

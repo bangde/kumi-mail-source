@@ -8,6 +8,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { apiFetch } from '@/lib/browser-navigation';
+import { IS_LITE } from '@/lib/lite';
 import type { JanetStatus } from '@/lib/kumi/assistant/config';
 import { useAuthStore } from '@/stores/auth-store';
 
@@ -25,6 +26,8 @@ type Action = { action: 'status' | 'turn-off' } | { action: 'turn-on'; to: strin
 
 /** The same request as her panel makes (lib/plugin-sandbox/host-api-network.ts), for the open account. */
 async function ask(body: Action): Promise<JanetStatus> {
+  // Janet's route is on the server, which the static Lite build doesn't have.
+  if (IS_LITE) throw new Error('Not in Lite');
   const { client } = useAuthStore.getState();
   if (!client) throw new Error('Not signed in');
   const res = await apiFetch('/api/kumi-assistant', {
@@ -57,7 +60,7 @@ export async function switchJanet(on: boolean): Promise<JanetStatus> {
 
 /** `wanted`: only a view with something of Janet's on it asks. `fresh`: ask again, she may have been turned on in her panel. */
 export function useJanetStatus(wanted: boolean, fresh = false): JanetStatus | null {
-  const account = useAuthStore((s) => (wanted && s.client ? s.activeAccountId ?? s.client.getUsername() : null));
+  const account = useAuthStore((s) => (!IS_LITE && wanted && s.client ? s.activeAccountId ?? s.client.getUsername() : null));
   const status = useJanetStore((s) => (s.account === account ? s.status : null));
   useEffect(() => {
     if (account && !isFor(account)) load(account);
