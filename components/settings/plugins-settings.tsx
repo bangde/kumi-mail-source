@@ -31,6 +31,7 @@ import { forgetCredentials, listConnectedAccounts, subscribeConnectedAccounts, t
 import { forwardApprovals, revokeForwardApproval } from '@/lib/plugin-sandbox/forward-approvals';
 import { pluginFieldGroups, type Translate } from './plugin-fields';
 import { goToSettings } from './settings-link-row';
+import { JANET_PLUGIN_ID, useJanetHidden } from '@/hooks/use-janet-status';
 
 /** Errors the store records as codes, so they can be shown translated. */
 const ERROR_CODES = new Set(['user-plugins-off', 'approval-unavailable', 'approval-denied', 'approval-pending', 'auto-disabled', PLUGIN_SERVER_REFUSED_ERROR, PLUGIN_SIGNATURE_UNCHECKED_ERROR, PLUGIN_SIGNING_KEY_GONE_ERROR, PLUGIN_SIGNING_KEY_CHANGED_ERROR]);
@@ -94,7 +95,9 @@ export function PluginsSettings() {
   const t = useTranslations('plugins.settings');
   const { plugins: allPlugins, installPlugin, initializePlugins, initialized } = usePluginStore();
   // One the administrator turned off is paused with its data kept; nothing here to act on.
-  const plugins = allPlugins.filter((p) => p.stoppedByServer !== 'admin-off');
+  // Kumi: nor Janet, where the mailbox has nothing of hers.
+  const hideJanet = useJanetHidden(allPlugins);
+  const plugins = allPlugins.filter((p) => p.stoppedByServer !== 'admin-off' && !(hideJanet && p.id === JANET_PLUGIN_ID));
   const { isFeatureEnabled, fetchPolicy, loaded } = usePolicyStore();
   const { demoMode } = useConfig();
   const tDevicePolicyPage = useTranslations('desktop_policy');

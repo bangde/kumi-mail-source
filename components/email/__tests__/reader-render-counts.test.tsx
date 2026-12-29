@@ -158,7 +158,7 @@ describe('reader commits and component renders', () => {
     await settle();
     expect(c.stats.commits).toBeLessThanOrEqual(2);
     // The reply box is in the page from the first render, so it draws along.
-    expect(c.stats.renders).toBeLessThanOrEqual(75);
+    expect(c.stats.renders).toBeLessThanOrEqual(76); // Kumi Mail: one more, the scam warning
   });
 
   it('opening the phone action panel', async () => {
@@ -172,6 +172,6 @@ describe('reader commits and component renders', () => {
     fireEvent.click(more);
     await settle();
     expect(c.stats.commits).toBeLessThanOrEqual(1);
-    expect(c.stats.renders).toBeLessThanOrEqual(101);
+    expect(c.stats.renders).toBeLessThanOrEqual(102); // Kumi Mail: one more, the scam warning
   });
 });

@@ -107,6 +107,8 @@
 .kumi-login-links a { color: var(--color-muted-foreground); text-decoration: none; }
 .kumi-login-links a:hover { color: var(--color-foreground); }
 .kumi-login-family { flex: 1 0 100%; margin: 0; font-size: 12px; text-align: center; text-wrap: balance; }
+.kumi-login-family a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; transition: color 0.15s; }
+@media (hover: hover) { .kumi-login-family a:hover { color: var(--color-primary); text-decoration-color: currentColor; } }
 
 /* Thai: Noto Sans Thai for the script, with the latin faces around it. */
 html[lang="th"] .kumi-login { font-family: Inter, "Noto Sans Thai", sans-serif; }

@@ -4,6 +4,16 @@ import { TwentyClient } from './twenty';
 /** off: switched off by the admin. not_set_up: on, but a key or an address is missing. */
 export type CardState = 'ready' | 'not_set_up' | 'off';
 
+/** What the panel and Settings get to know. ask and declined: allowed by the admin, but the person hasn't turned Janet on, or turned her off. */
+export interface JanetStatus {
+  ai: CardState | 'ask' | 'declined';
+  twenty: CardState;
+  /** The companies the email goes to; for someone who may use Janet. */
+  to?: string[];
+  /** The AI providers page; for an admin while Janet is off for the mailbox. */
+  adminUrl?: string;
+}
+
 const isOff = (value: string | undefined) => /^(off|false|0|no)$/i.test(value?.trim() ?? '');
 const list = (value: string | undefined) => (value ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 

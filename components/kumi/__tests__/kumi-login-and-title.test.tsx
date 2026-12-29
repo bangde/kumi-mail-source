@@ -37,6 +37,7 @@ describe('Kumi two-step sign-in', () => {
   it('asks for the address first, then the password, and can go back', async () => {
     render(<LoginPage />);
     expect(document.querySelector('.login-footer')).toHaveTextContent('Kumi Mail is part of the Kumi family, by S.J Consulting Group Asia Company Limited.');
+    expect(document.querySelector('.kumi-login-family a')).toHaveAttribute('href', 'https://sjconsultinggroup.com');
     const next = await waitFor(() => {
       const button = document.querySelector('[data-testid="kumi-login-next"]');
       expect(button).not.toBeNull();

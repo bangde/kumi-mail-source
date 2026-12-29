@@ -1,0 +1,135 @@
+{
+  "sidebar": {
+    "files": "雲端硬碟"
+  },
+  "files": {
+    "title": "雲端硬碟"
+  },
+  "settings": {
+    "tabs": {
+      "files": "雲端硬碟"
+    },
+    "notifications": {
+      "push": {
+        "status_lite": "Bulwark Lite 不支援網頁推播，需要 Bulwark 伺服器。"
+      },
+      "push_all": {
+        "title": "所有帳號",
+        "description": "一次為多個帳號開啟或關閉推播。所有帳號共用同一個瀏覽器訂閱。",
+        "select_all": "選取所有已連接的帳號",
+        "state_on": "通知已開啟",
+        "state_off": "通知已關閉"
+      },
+      "email": {
+        "inbox_only": "僅限收件匣",
+        "inbox_only_desc": "只通知進入收件匣的郵件；被篩選器移到其他資料夾的郵件不通知"
+      }
+    },
+    "account": {
+      "backup": {
+        "title": "帳號清單備份",
+        "description": "將這個瀏覽器中的帳號清單保存在伺服器上，以只有您知道的密碼加密，並可在其他裝置上還原。不會保存信箱密碼：還原後您需要自行登入每個帳號。",
+        "description_passwords": "將這個瀏覽器中的帳號清單保存在伺服器上，以只有您知道的密碼加密，並可在其他裝置上還原。您可以一併包含信箱密碼，讓還原的帳號自動登入。",
+        "status_none": "尚未為 {account} 保存清單。",
+        "status_saved": "已為 {account} 保存清單。",
+        "save": "儲存清單",
+        "restore": "還原清單",
+        "delete": "刪除已儲存的清單",
+        "delete_confirm": "要從伺服器刪除已儲存的帳號清單嗎？",
+        "password": "備份密碼",
+        "password_hint": "至少 10 個字元。密碼無法找回：如果忘記，請用新密碼重新儲存清單。",
+        "restore_hint": "儲存清單時所選的密碼。",
+        "confirm": "確認密碼",
+        "include_passwords": "包含信箱密碼",
+        "include_passwords_hint": "在這裡以密碼登入的帳號，還原後會自動登入。任何知道備份密碼的人都能進入清單中的每個信箱。",
+        "saved": "清單已儲存（{count, plural, other {# 個帳號}}）。",
+        "restored": "已新增帳號：{added}。原有並已更新的帳號：{updated}。請從帳號清單開啟每個新帳號並登入。",
+        "restored_signed_in": "已新增帳號：{added}。原有並已更新的帳號：{updated}。",
+        "skipped": "{count, plural, other {有 # 個帳號}}未新增：已達帳號數量上限。",
+        "saved_passwords": "已包含 {count, plural, other {# 個帳號}}的密碼。",
+        "signed_in": "已用儲存的密碼登入 {count, plural, other {# 個帳號}}。",
+        "sign_in_failed": "{count, plural, other {有 # 個已儲存的密碼}}被拒絕：請從帳號清單登入這些帳號。",
+        "deleted": "已刪除儲存的清單。",
+        "prompt_title": "要還原您的其他帳號嗎？",
+        "prompt_description": "已為 {account} 儲存帳號清單。輸入備份密碼即可加入這個瀏覽器，也可以稍後在設定中進行。",
+        "prompt_not_now": "暫時不要",
+        "cancel": "取消",
+        "prompt_done": "完成",
+        "errors": {
+          "mismatch": "兩次輸入的密碼不相符。",
+          "password_length": "請至少使用 10 個字元。",
+          "unlock_failed": "密碼錯誤，或清單是為其他帳號儲存的。",
+          "owner_signin_required": "請重新登入此帳號，然後再試一次。",
+          "https_required": "此功能需要安全（HTTPS）連線。",
+          "storage_failed": "伺服器無法讀取或儲存清單，請稍後再試。"
+        }
+      }
+    }
+  },
+  "global_search": {
+    "scope_files": "雲端硬碟",
+    "no_subject": "（無主旨）"
+  },
+  "desktopUi": {
+    "menu": {
+      "files": "雲端硬碟"
+    }
+  },
+  "welcome": {
+    "tip_sidebar_apps": "{apps}位於頂部列"
+  },
+  "kumi_scam": {
+    "title": "請小心這封郵件。",
+    "label": "詐騙警告",
+    "advice": "確認之前，不要付款、回覆或開啟連結。請用您已有的號碼打電話給寄件者。",
+    "real": "這是真的",
+    "spam": "移至垃圾郵件",
+    "more": "再顯示 {count} 個跡象",
+    "setting": {
+      "title": "詐騙防護",
+      "label": "提醒我有風險的郵件",
+      "description": "開啟郵件時檢查寄件者、連結、檔案和文字。不使用 AI，任何內容都不會離開 Kumi Mail。它無法發現所有詐騙。"
+    },
+    "signs": {
+      "lookalike": "寄件者地址 {address} 看起來像 {real}，但並不是同一個地址。",
+      "lookalike_reply": "您的回覆會寄到 {address}。它看起來像 {real}，但並不是同一個地址。",
+      "name_address": "名稱顯示為 {shown}，但郵件來自 {address}。",
+      "name_brand": "郵件自稱來自「{shown}」，但地址是 {address}。",
+      "reply_elsewhere": "您的回覆會寄到免費信箱 {address}，而不是寄件者。",
+      "sender_check": "我們無法確認是誰寄出的。",
+      "link_other": "有個連結顯示為 {shown}，但開啟的是 {address}。",
+      "link_lookalike": "有個連結會開啟 {address}。它看起來像 {real}，但並不是同一個網站。",
+      "link_hidden": "有個連結以 {shown} 開頭，但開啟的是 {address}。",
+      "link_number": "有個連結開啟的是一串數字地址 {address}，而不是有名稱的網站。",
+      "file_program": "檔案 {file} 可以在您的電腦上執行程式。",
+      "file_page": "檔案 {file} 會開啟一個網頁。這類網頁常常是假的登入頁面。",
+      "bank_change": "它要求您付款到新的或已更改的銀行帳戶。",
+      "asks_code": "它要求您傳送密碼或驗證碼。正規公司不會這樣做。",
+      "gift_card": "它索取禮物卡和卡上的代碼。",
+      "account_threat": "它說您的帳號將被關閉或鎖定。",
+      "dont_call": "它要求您不要打電話。"
+    }
+  },
+  "kumi_sample": {
+    "subject1": "專案進度 - 第一季計畫",
+    "preview1": "以下是最新的數字…",
+    "subject2": "回覆：會議記錄",
+    "preview2": "謝謝，我看過後回覆您…",
+    "subject3": "帳單 #4092",
+    "preview3": "請查收附件中的帳單…"
+  },
+  "login": {
+    "mobile_handoff": {
+      "title": "要開啟 Bulwark 行動應用程式嗎？",
+      "confirm": "交給應用程式",
+      "cancel": "留在網頁郵件",
+      "description": "這個登入頁面是由此裝置上的應用程式開啟的。{username} 的登入資訊將交給該應用程式。只有在您剛從 Bulwark 行動應用程式開始登入時，才繼續。"
+    }
+  },
+  "email_viewer": {
+    "archive_mailbox_not_found": "找不到封存信箱，無法封存郵件"
+  },
+  "kumi_drag": {
+    "how": "按空白鍵拿起項目。拖曳時使用方向鍵移動。再按空白鍵放到新位置，或按 Esc 鍵取消。"
+  }
+}

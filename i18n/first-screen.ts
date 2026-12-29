@@ -53,6 +53,8 @@ export const FIRST_SCREEN_MESSAGES: readonly string[] = [
  */
 export const READER_FIRST_SCREEN_MESSAGES: readonly string[] = [
   'compose_words', 'deep_link', 'email_viewer', 'mail_p2_conv', 'mail_p3_actions', 'reader_actions',
+  // Kumi Mail's scam warning: what to do at once, its reasons (kumi_scam.signs) with the rest.
+  'kumi_scam.advice', 'kumi_scam.label', 'kumi_scam.more', 'kumi_scam.real', 'kumi_scam.spam', 'kumi_scam.title',
   // The rename button on the reader's attachment chips.
   'attachment_rename.rename', 'attachment_rename.rename_named', 'attachment_rename.rename_title',
 ];

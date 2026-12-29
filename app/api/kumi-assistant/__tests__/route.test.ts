@@ -19,6 +19,9 @@ vi.mock('@/lib/kumi/assistant/config', async (original) => ({
 }));
 vi.mock('@/lib/kumi/assistant/claude-provider', () => ({ ClaudeProvider: function ClaudeProvider() { return provider; } }));
 vi.mock('@/lib/kumi/assistant/openai-provider', () => ({ OpenAiProvider: function OpenAiProvider() { return second; }, listOpenAiModels: vi.fn() }));
+const admin = vi.hoisted(() => ({ session: false, mailAccount: false }));
+vi.mock('@/lib/admin/session', () => ({ requireAdminAuth: async () => (admin.session ? { payload: {} } : { error: new Response() }) }));
+vi.mock('@/lib/admin/mail-account-admin', () => ({ checkMailAccountAdmin: async () => (admin.mailAccount ? { via: 'superuser' } : null) }));
 const { POST } = await import('../route');
 const { defaultSettings, saveKey, saveSettings } = await import('@/lib/kumi/assistant/settings');
 
@@ -32,7 +35,15 @@ async function post(body: unknown, headers: Record<string, string> = {}) {
   return { status: res.status, data: await res.json() };
 }
 
-beforeEach(() => {
+/** Turns Janet on for the mailbox, for whoever the status names. */
+async function turnOn() {
+  const { data } = await post({ action: 'status' });
+  return post({ action: 'turn-on', to: data.to });
+}
+
+beforeEach(async () => {
+  admin.session = false;
+  admin.mailAccount = false;
   creds.value = { accountName: `u${++user}@kumi.test`, serverUrl: 'https://mail.test', trusted: true };
   thirdPartyOff.value = false;
   rmSync(path.join(dir, 'kumi-ai.json'), { force: true });
@@ -52,6 +63,7 @@ beforeEach(() => {
   provider.detectMeeting.mockReset().mockResolvedValue(null);
   twenty.lookup.mockReset().mockResolvedValue({ person: null });
   twenty.add.mockReset().mockResolvedValue({ created: true });
+  await turnOn();
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -67,7 +79,7 @@ describe('who may use it', () => {
 
 describe('status', () => {
   it('follows the flags, the keys and the no-third-party mode', async () => {
-    expect((await post({ action: 'status' })).data).toEqual({ ai: 'ready', twenty: 'ready' });
+    expect((await post({ action: 'status' })).data).toEqual({ ai: 'ready', twenty: 'ready', to: ['Anthropic'] });
     vi.stubEnv('KUMI_ASSISTANT_AI', 'off');
     vi.stubEnv('TWENTY_API_KEY', '');
     expect((await post({ action: 'status' })).data).toEqual({ ai: 'off', twenty: 'not_set_up' });
@@ -123,6 +135,7 @@ describe('AI', () => {
     expect(await post({ action: 'summarise', thread })).toEqual({ status: 429, data: { error: 'daily_limit', limit: 2 } });
     expect(provider.summarise).toHaveBeenCalledTimes(2);
     creds.value!.accountName = 'someone-else@kumi.test';
+    await turnOn();
     expect((await post({ action: 'summarise', thread })).status).toBe(200);
   });
   it('passes a signal that a cancelled request aborts', async () => {
@@ -140,12 +153,61 @@ describe('AI', () => {
   });
 });
 
+describe('turning Janet on and off', () => {
+  beforeEach(() => { creds.value!.accountName = `new${user}@kumi.test`; });
+  it('sends nothing before the person turned Janet on, and says who gets the email', async () => {
+    expect((await post({ action: 'status' })).data).toEqual({ ai: 'ask', twenty: 'ready', to: ['Anthropic'] });
+    expect(await post({ action: 'summarise', thread })).toEqual({ status: 403, data: { error: 'not_turned_on' } });
+    expect(provider.summarise).not.toHaveBeenCalled();
+    expect((await post({ action: 'turn-on', to: ['Anthropic'] })).data.ai).toBe('ready');
+    expect((await post({ action: 'summarise', thread })).status).toBe(200);
+  });
+  it('stops at once when turned off, for that mailbox only', async () => {
+    await turnOn();
+    expect((await post({ action: 'turn-off' })).data).toEqual({ ai: 'declined', twenty: 'ready', to: ['Anthropic'] });
+    expect((await post({ action: 'summarise', thread })).status).toBe(403);
+    creds.value!.accountName = `u${user}@kumi.test`;
+    expect((await post({ action: 'status' })).data.ai).toBe('ready');
+  });
+  it('asks again when another company would get the email', async () => {
+    await turnOn();
+    const settings = defaultSettings();
+    settings.providers.openai.inUse = true;
+    await saveSettings(settings);
+    await saveKey('openai', 'sk-test-0000000000000000');
+    expect((await post({ action: 'status' })).data).toMatchObject({ ai: 'ask', to: ['Anthropic', 'OpenAI'] });
+    expect((await post({ action: 'summarise', thread })).status).toBe(403);
+    // A page that still shows the old name is no yes to the new one.
+    expect((await post({ action: 'turn-on', to: ['Anthropic'] })).data.ai).toBe('ask');
+    expect((await turnOn()).data.ai).toBe('ready');
+  });
+  it('can\'t be turned on where the admin has it off', async () => {
+    vi.stubEnv('KUMI_ASSISTANT_AI', 'off');
+    expect((await post({ action: 'turn-on', to: ['Anthropic'] })).status).toBe(503);
+    vi.stubEnv('KUMI_ASSISTANT_AI', '');
+    expect((await post({ action: 'status' })).data.ai).toBe('ask');
+  });
+  it('shows an admin, and nobody else, where to change it', async () => {
+    const origin = { origin: 'http://mail.test', 'sec-fetch-site': 'same-origin' };
+    vi.stubEnv('KUMI_ASSISTANT_AI', 'off');
+    expect((await post({ action: 'status' }, origin)).data).toEqual({ ai: 'off', twenty: 'ready' });
+    admin.mailAccount = true;
+    expect((await post({ action: 'status' }, origin)).data.adminUrl).toBe('http://mail.test/admin/ai-providers');
+    admin.mailAccount = false;
+    admin.session = true;
+    expect((await post({ action: 'status' }, origin)).data.adminUrl).toBe('http://mail.test/admin/ai-providers');
+    vi.stubEnv('KUMI_ASSISTANT_AI', '');
+    expect((await post({ action: 'status' }, origin)).data.adminUrl).toBeUndefined();
+  });
+});
+
 describe('the AI providers page decides', () => {
   const withBackup = async () => {
     const settings = defaultSettings();
     settings.providers.openai.inUse = true;
     await saveSettings(settings);
     await saveKey('openai', 'sk-test-0000000000000000');
+    await turnOn();
     return settings;
   };
   it('asks the backup when the main provider is down, and says who answered', async () => {

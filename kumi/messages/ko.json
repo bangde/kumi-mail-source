@@ -1,0 +1,225 @@
+{
+  "sidebar": {
+    "files": "드라이브",
+    "remove_account": "계정 제거",
+    "remove_account_confirm": "이 기기에서 {account}을(를) 제거할까요? 나중에 다시 추가할 수 있습니다."
+  },
+  "files": {
+    "title": "드라이브",
+    "share": "공유",
+    "shared": "공유됨",
+    "shared_with_me": "나와 공유됨",
+    "shared_by": "{name}님이 공유"
+  },
+  "settings": {
+    "tabs": {
+      "files": "드라이브"
+    },
+    "notifications": {
+      "push": {
+        "status_lite": "Bulwark Lite에서는 웹 푸시를 쓸 수 없습니다. Bulwark 서버가 필요합니다."
+      },
+      "push_all": {
+        "title": "모든 계정",
+        "description": "여러 계정의 푸시 알림을 한 번에 켜거나 끕니다. 브라우저 구독 하나로 모두 처리됩니다.",
+        "select_all": "연결된 계정 모두 선택",
+        "state_on": "알림 켜짐",
+        "state_off": "알림 꺼짐"
+      },
+      "email": {
+        "inbox_only": "받은편지함만",
+        "inbox_only_desc": "받은편지함에 도착한 메일만 알립니다. 필터가 다른 폴더로 옮긴 메일은 알리지 않습니다"
+      }
+    },
+    "account": {
+      "backup": {
+        "title": "계정 목록 백업",
+        "description": "이 브라우저의 계정 목록을 나만 아는 비밀번호로 암호화해 서버에 보관하고 다른 기기에서 복원합니다. 메일함 비밀번호는 저장되지 않으므로 복원한 계정마다 직접 로그인해야 합니다.",
+        "description_passwords": "이 브라우저의 계정 목록을 나만 아는 비밀번호로 암호화해 서버에 보관하고 다른 기기에서 복원합니다. 메일함 비밀번호를 함께 저장하면 복원한 계정에 자동으로 로그인됩니다.",
+        "status_none": "{account}에 저장된 목록이 없습니다.",
+        "status_saved": "{account}에 저장된 목록이 있습니다.",
+        "save": "목록 저장",
+        "restore": "목록 복원",
+        "delete": "저장된 목록 삭제",
+        "delete_confirm": "서버에서 저장된 계정 목록을 삭제할까요?",
+        "password": "백업 비밀번호",
+        "password_hint": "10자 이상이어야 합니다. 되찾을 수 없으므로 잊은 경우 새 비밀번호로 목록을 다시 저장하세요.",
+        "restore_hint": "목록을 저장할 때 정한 비밀번호입니다.",
+        "confirm": "비밀번호 확인",
+        "include_passwords": "메일함 비밀번호 포함",
+        "include_passwords_hint": "여기에서 비밀번호로 로그인한 계정은 복원 후 자동으로 로그인됩니다. 백업 비밀번호를 아는 사람은 목록의 모든 메일함에 들어갈 수 있습니다.",
+        "saved": "목록을 저장했습니다({count, plural, other {계정 #개}}).",
+        "restored": "추가된 계정: {added}. 이미 있어 업데이트된 계정: {updated}. 계정 목록에서 새 계정을 하나씩 열어 로그인하세요.",
+        "restored_signed_in": "추가된 계정: {added}. 이미 있어 업데이트된 계정: {updated}.",
+        "skipped": "{count, plural, other {계정 #개}}를 추가하지 못했습니다. 계정 한도에 도달했습니다.",
+        "saved_passwords": "{count, plural, other {계정 #개}}의 비밀번호를 포함했습니다.",
+        "signed_in": "저장된 비밀번호로 {count, plural, other {계정 #개}}에 로그인했습니다.",
+        "sign_in_failed": "{count, plural, other {저장된 비밀번호 #개}}가 거부되었습니다. 계정 목록에서 해당 계정에 로그인하세요.",
+        "deleted": "저장된 목록을 삭제했습니다.",
+        "prompt_title": "다른 계정을 복원할까요?",
+        "prompt_description": "{account}에 계정 목록이 저장되어 있습니다. 백업 비밀번호를 입력하면 이 브라우저에 추가됩니다. 나중에 설정에서 할 수도 있습니다.",
+        "prompt_not_now": "나중에",
+        "cancel": "취소",
+        "prompt_done": "완료",
+        "errors": {
+          "mismatch": "비밀번호가 일치하지 않습니다.",
+          "password_length": "10자 이상 입력하세요.",
+          "unlock_failed": "비밀번호가 틀렸거나 다른 계정용으로 저장된 목록입니다.",
+          "owner_signin_required": "이 계정에 다시 로그인한 뒤 다시 시도하세요.",
+          "https_required": "보안(HTTPS) 연결이 필요합니다.",
+          "storage_failed": "서버가 목록을 읽거나 저장하지 못했습니다. 나중에 다시 시도하세요."
+        }
+      }
+    },
+    "appearance": {
+      "unified_mailbox": {
+        "cross_account": {
+          "label": "모든 계정 통합",
+          "description": "통합 메일함에 현재 계정만이 아니라 연결된 모든 계정을 합칩니다."
+        }
+      },
+      "all_mail": {
+        "account_hint": "{account}에 적용됩니다.",
+        "no_folders": "사용할 수 있는 폴더가 없습니다.",
+        "folders_label": "통합 목록에 넣을 폴더",
+        "folders_description": "이 계정의 어떤 폴더를 모든 메일, 읽지 않음, 별표 목록에 합칠지 선택합니다."
+      },
+      "tint_list_rows": {
+        "description": "메일 행에 첫 번째 태그의 색을 입힙니다. 끄면 행은 기본색이 되고 태그 점과 라벨에만 색이 표시됩니다.",
+        "label": "태그 색으로 목록 행 색칠"
+      },
+      "favicon_unread_badge": {
+        "label": "탭과 앱 아이콘에 읽지 않은 메일 수 표시"
+      }
+    },
+    "language_region": {
+      "date_locale": {
+        "label": "날짜 형식",
+        "description": "숫자 날짜의 순서(일, 월, 연도)",
+        "auto": "자동",
+        "dmy": "일/월/연도",
+        "mdy": "월/일/연도"
+      },
+      "time_zone": {
+        "label": "시간대",
+        "description": "브라우저의 시간대 대신 선택한 시간대로 메일과 캘린더 시간을 표시합니다",
+        "auto": "자동({zone})",
+        "preview_now": "현재:"
+      }
+    },
+    "email_behavior": {
+      "attachment_reminder": {
+        "add": "추가"
+      }
+    },
+    "advanced": {
+      "refresh_cache": {
+        "label": "저장된 데이터 새로 고침",
+        "button": "새로 고침"
+      }
+    }
+  },
+  "global_search": {
+    "scope_files": "드라이브",
+    "no_subject": "(제목 없음)"
+  },
+  "desktopUi": {
+    "menu": {
+      "files": "드라이브"
+    }
+  },
+  "welcome": {
+    "tip_sidebar_apps": "{apps}은(는) 위쪽 막대에 있습니다"
+  },
+  "kumi_scam": {
+    "title": "이 메일을 조심하세요.",
+    "label": "사기 경고",
+    "advice": "확실해질 때까지 돈을 보내거나 답장하거나 링크를 열지 마세요. 이미 알고 있는 번호로 보낸 사람에게 전화하세요.",
+    "real": "진짜예요",
+    "spam": "스팸함으로 이동",
+    "more": "징후 {count}개 더 보기",
+    "setting": {
+      "title": "사기 방지",
+      "label": "위험한 메일을 알려 주기",
+      "description": "메일을 열 때 보낸 사람, 링크, 파일, 글을 확인합니다. AI를 쓰지 않으며 어떤 내용도 Kumi Mail 밖으로 나가지 않습니다. 모든 것을 잡아내지는 못합니다."
+    },
+    "signs": {
+      "lookalike": "보낸 사람 주소 {address}은(는) {real}과(와) 비슷하지만 다른 주소입니다.",
+      "lookalike_reply": "답장이 {address}(으)로 갑니다. {real}과(와) 비슷하지만 다른 주소입니다.",
+      "name_address": "이름에는 {shown}(이)라고 나오지만 메일은 {address}에서 왔습니다.",
+      "name_brand": "“{shown}”에서 보냈다고 하지만 주소는 {address}입니다.",
+      "reply_elsewhere": "답장이 보낸 사람이 아니라 무료 메일 {address}(으)로 갑니다.",
+      "sender_check": "누가 보냈는지 확인할 수 없었습니다.",
+      "link_other": "링크에는 {shown}(이)라고 나오지만 {address}이(가) 열립니다.",
+      "link_lookalike": "링크를 누르면 {address}이(가) 열립니다. {real}과(와) 비슷하지만 다른 사이트입니다.",
+      "link_hidden": "링크가 {shown}(으)로 시작하지만 {address}이(가) 열립니다.",
+      "link_number": "링크가 이름 있는 웹사이트가 아니라 숫자 주소 {address}을(를) 엽니다.",
+      "file_program": "파일 {file}은(는) 컴퓨터에서 프로그램을 실행할 수 있습니다.",
+      "file_page": "파일 {file}은(는) 웹페이지를 엽니다. 이런 페이지는 가짜 로그인 페이지인 경우가 많습니다.",
+      "bank_change": "새 은행 계좌나 바뀐 계좌로 돈을 보내라고 합니다.",
+      "asks_code": "비밀번호나 코드를 보내라고 합니다. 진짜 회사는 그렇게 하지 않습니다.",
+      "gift_card": "상품권과 그 코드를 요구합니다.",
+      "account_threat": "계정이 닫히거나 잠길 것이라고 합니다.",
+      "dont_call": "전화하지 말라고 합니다."
+    }
+  },
+  "kumi_sample": {
+    "subject1": "프로젝트 진행 상황 - 1분기 계획",
+    "preview1": "최신 수치를 보내 드립니다…",
+    "subject2": "Re: 회의 메모",
+    "preview2": "감사합니다. 검토 후 연락드리겠습니다…",
+    "subject3": "청구서 #4092",
+    "preview3": "첨부된 청구서를 확인해 주세요…"
+  },
+  "login": {
+    "mobile_handoff": {
+      "title": "Bulwark 모바일 앱을 열까요?",
+      "confirm": "앱으로 넘기기",
+      "cancel": "웹메일에 머무르기",
+      "description": "이 로그인 페이지는 이 기기의 앱에서 열렸습니다. {username}의 로그인이 앱으로 넘어갑니다. 방금 Bulwark 모바일 앱에서 로그인을 시작한 경우에만 계속하세요."
+    }
+  },
+  "email_viewer": {
+    "archive_mailbox_not_found": "보관함을 찾을 수 없어 메일을 보관할 수 없습니다"
+  },
+  "email_composer": {
+    "attach_photos": "사진 및 동영상",
+    "attach_files": "파일"
+  },
+  "contacts": {
+    "detail": {
+      "section_contact": "연락처 정보",
+      "section_work": "직장",
+      "section_personal": "개인",
+      "email_default_label": "이메일",
+      "phone_default_label": "전화",
+      "address_default_label": "주소",
+      "online_service_default_label": "온라인",
+      "organization_label": "조직",
+      "title_label": "직함",
+      "role_label": "역할",
+      "language_label": "언어",
+      "related_default_label": "관련된 사람"
+    },
+    "activity": {
+      "no_emails": "최근 메일이 없습니다",
+      "no_events": "예정된 일정이 없습니다",
+      "no_subject": "(제목 없음)",
+      "no_title": "(제목 없음)",
+      "unknown_sender": "알 수 없는 보낸 사람",
+      "all_day": "하루 종일",
+      "recent_emails": "최근 메일",
+      "upcoming_events": "예정된 일정",
+      "load_failed": "불러오지 못했습니다"
+    },
+    "groups": {
+      "no_member_emails": "이 그룹에는 이메일 주소가 있는 구성원이 없습니다.",
+      "send_email_to": "받는 사람",
+      "send_email_cc": "참조",
+      "send_email_bcc": "숨은 참조"
+    }
+  },
+  "kumi_drag": {
+    "how": "스페이스바를 눌러 항목을 집고 화살표 키로 옮기세요. 스페이스바를 다시 누르면 놓이고, Esc 키를 누르면 취소됩니다."
+  }
+}

@@ -38,6 +38,7 @@ const NAMED: Record<string, string> = {
   'components/contacts/contacts-return.ts': 'the login of the discarded form',
   'components/team-mailboxes/team-actions.tsx': 'the team with its client',
   'components/team-mailboxes/use-team.ts': 'the team key, which has the login',
+  'hooks/use-janet-status.ts': 'the login the answer is for is in the store',
   'lib/calendar-reminders/state.ts': 'the account of the reminders; the dialog closes without it',
   'lib/offline/state.ts': 'every record is by login',
   'lib/org/account-subjects.ts': 'by login, worked out again for a new client',

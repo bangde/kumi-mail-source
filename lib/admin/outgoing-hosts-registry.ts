@@ -246,6 +246,9 @@ export const NON_REQUEST_HOSTS: readonly { host: string; files: readonly string[
   { host: 'x.ai', why: 'links on the AI providers page', files: ['lib/kumi/assistant/catalog.ts'] },
   { host: 'platform.deepseek.com', why: 'links on the AI providers page', files: ['lib/kumi/assistant/catalog.ts'] },
   { host: 'cdn.deepseek.com', why: 'links on the AI providers page', files: ['lib/kumi/assistant/catalog.ts'] },
+  { host: 'sjconsultinggroup.com', why: "link to the company's website on the sign-in page, opened by the reader", files: ['components/kumi/kumi-login.tsx'] },
+  { host: 'paypal.com', why: 'example in a comment of the scam rules, never requested', files: ['lib/kumi/scam/scam-check.ts'] },
+  { host: 'www.hsbc.com.hk', why: 'link text in a made-up practice email, never requested', files: ['app/api/dev-jmap/_mock/kumi-scam-mail.ts'] },
   { host: 'schema.org', why: 'vocabulary names in booking markup, matched and never requested', files: ['lib/structured-mail/extract.ts'] },
 ];
 

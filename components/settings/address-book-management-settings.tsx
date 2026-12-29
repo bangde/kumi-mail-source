@@ -12,6 +12,7 @@ import { SettingsSection } from "./settings-section";
 import { cn } from "@/lib/cn";
 import { isComposingKey } from '@/lib/composing-key';
 import { collectionDisplayName } from "@/lib/default-collection-name";
+import { isTrustedSendersBook } from "@/components/contacts/contacts-sidebar";
 import { IconButton } from "@/components/ui/icon-button";
 import type { AddressBook, AddressBookRights } from "@/lib/jmap/types";
 import { ShareCollectionDialog } from "./share-collection-dialog";
@@ -90,7 +91,9 @@ function BooksOfAccount() {
   const tContacts = useTranslations("contacts");
   const tSettings = useTranslations("settings.contacts");
   const tWording = useTranslations("uxs_wording");
-  const bookName = (book: AddressBook) => collectionDisplayName(book.name, "addressBook", tWording("default_address_book"));
+  // Kumi Mail: the app's own book keeps one English name on the server; people read it in their language.
+  const tBook = useTranslations("settings.email_behavior.trusted_senders");
+  const bookName = (book: AddressBook) => isTrustedSendersBook(book) ? tBook("label") : collectionDisplayName(book.name, "addressBook", tWording("default_address_book"));
   const { client, activeAccountId } = useAuthStore();
   const managedAccountId = useManagedAccountStore((s) => s.managedAccountId);
   const { addressBooks, contacts, supportsSync, fetchAddressBooks, createAddressBook, renameAddressBook, shareAddressBook, setDefaultAddressBook, removeAddressBook, renameKeyword } = useContactStore();

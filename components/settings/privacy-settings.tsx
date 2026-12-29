@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useFaviconRefreshStore } from '@/stores/favicon-refresh-store';
 import { toast } from '@/stores/toast-store';
 import { useNoThirdPartyTraffic, useRemoteContentBlockedByOrg } from '@/hooks/use-third-party-mode';
+import { KUMI_SHELL } from '@/components/kumi/flag';
 import { IS_LITE } from '@/lib/lite';
 import { TrustedSendersModal } from '@/components/trusted-senders-modal';
 import { Button } from '@/components/ui/button';
@@ -22,6 +23,7 @@ import { isDesktopApp } from '@/lib/desktop/bridge';
 import { productName } from '@/lib/product-name';
 import { useConfig } from '@/hooks/use-config';
 import { SettingsLinkRow, goToSettings } from './settings-link-row';
+import { JanetSettings } from '@/components/kumi/janet-settings';
 
 /** Remote images and trusted senders (the former Content & Senders tab, then a section of Reading). */
 function RemoteContentSection() {
@@ -117,6 +119,21 @@ function RemoteContentSection() {
         onClose={() => setShowTrustedModal(false)}
         readOnly={remoteBlockedByOrg}
       />
+    </SettingsSection>
+  );
+}
+
+/** Kumi Mail: the scam warning above a message (components/kumi/scam-warning.tsx). */
+function ScamProtectionSection() {
+  const t = useTranslations('kumi_scam.setting');
+  const { scamWarnings, updateSetting } = useSettingsStore();
+  const { isSettingLocked, isSettingHidden } = usePolicyStore();
+  if (!KUMI_SHELL || isSettingHidden('scamWarnings')) return null;
+  return (
+    <SettingsSection id="scam" title={t('title')}>
+      <SettingItem label={t('label')} description={t('description')} locked={isSettingLocked('scamWarnings')}>
+        <ToggleSwitch checked={scamWarnings} onChange={(checked) => updateSetting('scamWarnings', checked)} testId="scam-warnings-switch" />
+      </SettingItem>
     </SettingsSection>
   );
 }
@@ -234,6 +251,8 @@ export function PrivacySettings() {
       <AppLockSettings />
       <DesktopKeystoreSettings />
       <DesktopRecentFilesSettings />
+      <ScamProtectionSection />
+      <JanetSettings />
       <RemoteContentSection />
       <ReadReceiptsSection />
       <SenderPicturesSection />

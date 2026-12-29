@@ -13,14 +13,20 @@ import type { SlotName } from '@/lib/plugin-types';
 import { offersForSlot, subscribe } from '@/lib/plugin-sandbox/registry';
 import { hostFeaturesFor, slotHandedOver } from '@/lib/plugin-sandbox/handover';
 import { usePolicyStore } from '@/stores/policy-store';
+import { JANET_PLUGIN_ID, janetPanelShows, useJanetStatus } from './use-janet-status';
 
 export function usePluginSlotOffers(slotName: SlotName) {
   const getSnapshot = () => offersForSlot(slotName);
   const offers = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const externalMail = usePolicyStore((s) => s.policy.organisation?.externalMail);
+  // Kumi: Janet's panel is there only for someone she has something to show to.
+  const hasJanet = slotName === 'email-detail-sidebar' && offers.some((offer) => offer.pluginId === JANET_PLUGIN_ID);
+  const janetStatus = useJanetStatus(hasJanet);
+  const hideJanet = hasJanet && !janetPanelShows(janetStatus);
   return useMemo(() => {
     const features = hostFeaturesFor(externalMail);
-    const shown = offers.filter((offer) => !slotHandedOver(offer.pluginId, slotName, features));
+    const shown = offers.filter((offer) => !slotHandedOver(offer.pluginId, slotName, features)
+      && !(hideJanet && offer.pluginId === JANET_PLUGIN_ID));
     return shown.length === offers.length ? offers : shown;
-  }, [offers, slotName, externalMail]);
+  }, [offers, slotName, externalMail, hideJanet]);
 }

@@ -7,6 +7,9 @@ import { getEffectiveLocale } from '@/i18n/detect-locale';
 import { SearchableSelect, foldForSearch } from './searchable-select';
 import { flagComponents } from './flag-icons';
 
+// "Auto" in the languages of Kumi Mail's customers.
+const AUTO: Record<string, string> = { th: 'อัตโนมัติ', zh: '自动', 'zh-TW': '自動', ja: '自動', ko: '자동', vi: 'Tự động' };
+
 const LANGUAGES = [
   { value: 'auto', label: 'Auto' },
   { value: 'ar', label: 'العربية' },
@@ -76,13 +79,14 @@ export function useLanguageOptions() {
   const choice = useLocaleStore((state) => state.locale) || 'auto';
   return useMemo(() => {
     void choice;
-    const local = displayNames(getEffectiveLocale());
+    const effective = getEffectiveLocale();
+    const local = displayNames(effective);
     const english = displayNames('en');
     return languages.map((lang) => {
       const translated = lang.value === 'auto' ? undefined : local(lang.value);
       const hint = translated && foldForSearch(translated) !== foldForSearch(lang.label) ? translated : undefined;
-      const keywords = lang.value === 'auto' ? undefined : english(lang.value);
-      return { value: lang.value, label: lang.label, hint, keywords, icon: <FlagIcon locale={lang.value} /> };
+      const keywords = lang.value === 'auto' ? lang.label : english(lang.value);
+      return { value: lang.value, label: (lang.value === 'auto' && AUTO[effective]) || lang.label, hint, keywords, icon: <FlagIcon locale={lang.value} /> };
     });
   }, [choice]);
 }

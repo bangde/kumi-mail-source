@@ -1,19 +1,26 @@
 "use client";
 
-// Kumi Mail: the frame's own few words. English and Thai; other languages get English.
+// Kumi Mail: the frame's own few words. The languages of kumi/messages; the others get English.
 
 import { useLocale } from "next-intl";
 import { useConfig } from "@/hooks/use-config";
+import { helpIn } from "@/lib/help-links";
 
 const STRINGS = {
   en: { unread: "{count} unread", storage: "{used} of {total} used" },
   th: { unread: "ยังไม่อ่าน {count}", storage: "ใช้ไป {used} จาก {total}" },
+  "zh": { unread: "{count} 封未读", storage: "已用 {used}，共 {total}" },
+  "zh-TW": { unread: "{count} 封未讀", storage: "已用 {used}，共 {total}" },
+  "ja": { unread: "未読 {count} 件", storage: "{total} 中 {used} を使用" },
+  "ko": { unread: "읽지 않음 {count}개", storage: "{total} 중 {used} 사용" },
+  "vi": { unread: "{count} chưa đọc", storage: "Đã dùng {used} trên {total}" },
 } as const;
 type Key = keyof typeof STRINGS.en;
 
 export function useKumiShellT() {
   const locale = useLocale();
-  const table: Record<Key, string> = (STRINGS as Record<string, Record<Key, string>>)[locale.split("-")[0]] ?? STRINGS.en;
+  const all = STRINGS as Record<string, Record<Key, string>>;
+  const table: Record<Key, string> = all[locale] ?? all[locale.split("-")[0]] ?? STRINGS.en;
   return (key: Key, values: Record<string, string | number>) =>
     table[key].replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
 }
@@ -66,9 +73,10 @@ export function useKumiPolicyT() {
 /** Help, Privacy, Terms and Program Policies, those with an address, in this order everywhere. */
 export function useKumiLinks() {
   const p = useKumiPolicyT();
+  const locale = useLocale();
   const { helpUrl, loginPrivacyPolicyUrl, loginImprintUrl, programPoliciesUrl } = useConfig();
   return ([
-    ["help", helpUrl],
+    ["help", helpUrl && helpIn(helpUrl, locale)],
     ["privacy", loginPrivacyPolicyUrl],
     ["terms", loginImprintUrl],
     ["policies", programPoliciesUrl],

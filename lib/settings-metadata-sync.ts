@@ -44,7 +44,7 @@ export const METADATA_SETTING_NAMES: readonly string[] = [
   'colorBlindPalette', 'autoSelectReplyIdentity', 'replyIdentityMatch', 'attachmentReminderEnabled',
   'attachmentReminderKeywords', 'plainTextMode', 'sendConfirmation', 'confirmDelete', 'confirmArchive',
   'sendDelaySeconds', 'signaturePosition', 'signatureSeparatorEnabled', 'signatureNewMailEnabled',
-  'signatureReplyForwardEnabled', 'requestReadReceiptDefault', 'requestDsnDefault', 'emptySubjectWarningEnabled',
+  'signatureReplyForwardEnabled', 'requestReadReceiptDefault', 'requestDsnDefault', 'scamWarnings', 'emptySubjectWarningEnabled',
   'placeholderWarningEnabled', 'subAddressDelimiter', 'markAsReadDelay', 'deleteAction', 'permanentlyDeleteJunk',
   'showPreview', 'showVerificationCodes', 'showAttachmentChips', 'emailsPerPage', 'disableThreading',
   'showAvatarsInJunk', 'showFolderTotalCount', 'compactSharedMailboxes', 'clearSearchOnFolderChange',

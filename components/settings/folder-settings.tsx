@@ -171,6 +171,7 @@ export function FolderSettings() {
 function FoldersOfAccount() {
   const t = useTranslations('settings.folders');
   const tSidebar = useTranslations('sidebar');
+  const tDrag = useTranslations('kumi_drag');
   const tDelete = useTranslations('mailbox_context_menu');
   // Folders with a role read as in the sidebar (Sent, Spam, Trash), never
   // by the server's name ("Sent Items", "Junk Mail").
@@ -931,6 +932,7 @@ function FoldersOfAccount() {
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
+              accessibility={{ screenReaderInstructions: { draggable: tDrag('how') } }}
               measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
               onDragStart={handleFolderDragStart}
               onDragMove={handleFolderDragMove}

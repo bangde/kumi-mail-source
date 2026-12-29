@@ -30,7 +30,7 @@ The theme and the default are stored in Bulwark's admin data (`data/admin/`, not
 2. `app/(main)/[locale]/login/_page/login-password-form.tsx`: optional `kumiStep` / `onKumiNext` props. Step "email" shows only the address (Next button, form not validated yet); step "password" hides the address and shows password, 2FA code, remember me and Sign in. Without the props it is upstream's one-step form.
 3. `app/(main)/[locale]/login/_page/login-chrome.tsx`: `LoginCornerControls` takes `hideLanguage` (the language picker moves to the footer).
 4. `lib/tab-title.ts`: `formatTabTitle` gives "Inbox (4) · Kumi Mail" (no account address, " · " separator). Upstream: "Inbox (4) - you@example.com - App".
-5. `i18n/catalog.ts`: `withKumi()` lays `kumi/messages/<locale>.json` over the catalogue; locales without a Kumi file get the English Kumi words.
+5. `i18n/catalog.ts`: `withKumi()` (now in `i18n/kumi-wording.ts`) lays `kumi/messages/<locale>.json` over the catalogue; locales without a Kumi file get the English Kumi words.
 6. `.gitignore`: local dev secrets and logs.
 
 Upstream unit tests that check the old title format or the one-step login markup may fail; they were not changed.
@@ -61,8 +61,8 @@ Screenshots: `dev/start-mock.sh`, then `node dev/shots-layout.mjs` (writes `scre
 
 ## Kumi Assistant (plugin, panel beside the open message)
 
-- People see her as **Janet** since plugin 1.2.0, with the same face as in KCC (`src/janet.tsx`; `src/janet-looks.ts` is a copy of KCC's, change it there first). Her look follows the person's time zone. The id stays `kumi-assistant`. While the AI is off, her card says that she is not switched on yet. The new words on the admin page come with the next image.
-- `kumi/plugins/kumi-assistant/`: the plugin (slot `email-detail-sidebar`, sandboxed, English and Thai). `node dev/build-plugin.mjs` packs the ZIP for Admin > Plugins. Plugins must be switched on in the admin policy (`pluginsEnabled`).
+- People see her as **Janet** since plugin 1.2.0, with the same face as in KCC (`src/janet.tsx`; `src/janet-looks.ts` is a copy of KCC's, change it there first). Her look follows the person's time zone. The id stays `kumi-assistant`.
+- `kumi/plugins/kumi-assistant/`: the plugin (slot `email-detail-sidebar`, sandboxed, the seven languages of `kumi/messages`). `node dev/build-plugin.mjs` packs the ZIP for Admin > Plugins. Plugins must be switched on in the admin policy (`pluginsEnabled`).
 - AI card: summarise, draft a reply (opens the composer, never sends), spot a meeting (creates the event only after "Add to calendar", no invitations). Nothing goes to the AI before a button is pressed.
 - Twenty card: who the sender is, open opportunities, latest notes; adds a person (and company) only on "Save to Twenty".
 - `app/api/kumi-assistant/route.ts` is the only door: same origin, signed-in users of the configured mail server, daily limit per user (24 hours from the first use, in memory). Keys stay on the server and no email text is logged.
@@ -71,6 +71,18 @@ Screenshots: `dev/start-mock.sh`, then `node dev/shots-layout.mjs` (writes `scre
 - Claude streams to our server; the plugin bridge hands the panel the finished text in one piece.
 - Env: `ANTHROPIC_API_KEY` (or an `ant auth login` profile), `TWENTY_API_URL`, `TWENTY_API_KEY`, `TWENTY_APP_URL`, `TWENTY_CLOSED_STAGES`, `KUMI_ASSISTANT_AI=off`, `KUMI_ASSISTANT_TWENTY=off`, `KUMI_ASSISTANT_TWENTY_USERS`, `KUMI_ASSISTANT_DAILY_LIMIT` (200). A card without its keys says "not set up". The Twenty card is closed unless `KUMI_ASSISTANT_TWENTY_USERS` lists the mailbox (`*@domain` works); AI requests count against the daily limit when they start, and a cancelled one stops the Claude request. Kumi also adds Thai words to the attachment reminder and puts the signature above the quote by default (a user can still pick below). The AI draft offers Everyone / Sender only when others were on the message.
 - Not yet tried against the real Claude API, a real Twenty or the real Stalwart.
+
+### Who sees Janet, and turning her on (plugin 1.3.0)
+
+The admin allows a mailbox on the AI providers page; the person in it then turns Janet on. Nothing goes to an AI before both.
+
+- **No access, or turned off by the person:** no panel, no panel button and, without access, no Janet on Add-ons. With Twenty open for the mailbox, the panel has Twenty's card alone.
+- **Allowed, not turned on:** a welcome that names the company the email goes to, with "Turn on Janet".
+- **An admin, where Janet is off:** "Janet is off for this mailbox" with "Open AI settings". An admin is someone signed in to the admin page in this browser, or a mail account that is an admin.
+- **Settings > Privacy & security > Janet:** the person's own switch, only where the admin allows her.
+- The choice is kept per mailbox on the server (`kumi-ai-consent.json` in the admin state folder: address, on or off, companies, time) and `app/api/kumi-assistant` enforces it. When another company may get the email (a new main provider or backup), the person is asked again.
+- Files: `lib/kumi/assistant/consent.ts`, `hooks/use-janet-status.ts`, `components/kumi/janet-settings.tsx`. Core files touched: `hooks/use-plugin-slot-offers.ts` (leaves her panel out), `components/settings/{privacy-settings,plugins-settings,settings-app}.tsx`.
+- **Release the image and the plugin together**, the image first: the old plugin shows an empty panel where the new one has the welcome. Everyone who used Janet before turns her on once.
 
 ## AI providers page (Admin > AI providers, full admins only)
 
@@ -81,6 +93,27 @@ Screenshots: `dev/start-mock.sh`, then `node dev/shots-layout.mjs` (writes `scre
 - The country rules only take providers away. A company's countries and, with the location check on, the user's country (Cloudflare's `cf-ipcountry`) must all be on the provider's list. The location can be trusted only when the app is reachable through Cloudflare alone.
 - Local model: any server that speaks OpenAI's Chat Completions (Ollama, LM Studio, vLLM).
 - Only Claude has been tried with a real key (before this page). The others were tested against stand-ins. The request format for Gemini on Google Cloud comes from a third-party source.
+
+## Scam warning (1.2.4)
+
+A yellow notice above a risky email, with the reasons, "Move to Spam" and "It's real" (remembered on the device). Fixed rules in the browser: no AI, nothing leaves Kumi Mail. Switch: Settings > Privacy & security > Scam protection. It can't catch everything.
+
+- Kumi-owned: `lib/kumi/scam/` (rules, known companies, tests), `components/kumi/scam-warning.tsx`, `i18n/kumi-wording.ts` (`withKumi()`, moved out of `i18n/catalog.ts`), words in `kumi/messages` under `kumi_scam`.
+- Core files touched: `components/email/email-viewer.tsx`, `components/email/thread-conversation-view.tsx`, `components/settings/privacy-settings.tsx`, `stores/settings-state.ts`, `stores/settings-blob.ts`, `lib/settings-schema.ts` (`scamWarnings` is in `DENIED_SETTINGS`: no add-on may turn it off), `lib/settings-metadata-sync.ts`, `i18n/first-screen.ts`.
+- `components/providers/intl-provider.tsx`: the browser's own catalogs now get Kumi's wording too. Before, a Kumi-only text drew its raw key, and "Drive" and five other wordings went back to Bulwark's after a language switch. `components/providers/__tests__/kumi-wording.test.ts` keeps both sides equal.
+- To try it: `KUMI_SCAM_SAMPLES=1 dev/start-mock.sh` puts six made-up emails in the practice inbox. In a test browser block the hot-reload messages `reloadPage` and `serverComponentChanges`, or the page may keep reloading.
+
+## Languages (1.2.4)
+
+Kumi's own words are translated into th, zh, zh-TW, ja, ko and vi. Bulwark's 27 other languages show those few sentences, the sign-in page's subtitle and Janet's panel in English.
+
+- `kumi/messages/<locale>.json`: Kumi's words, and settings sentences that Bulwark left in English in zh, zh-TW, ja, ko and vi. On the next merge, drop the ones Bulwark has translated since.
+- Core files touched: `components/settings/appearance-settings.tsx` (sample emails, `kumi_sample`), `components/settings/folder-settings.tsx` (drag hint for screen readers, `kumi_drag`), `components/settings/address-book-management-settings.tsx` (the "Trusted Senders" book is shown in the person's language; its name on the server stays English), `components/ui/language-switcher.tsx`, `components/layout/help-links.tsx`.
+- `components/kumi/strings.ts`, `components/kumi/kumi-login.tsx`, `components/kumi/janet-settings.tsx`, `kumi/plugins/kumi-assistant/manifest.json`: the same languages. The plugin has to be installed again for its part.
+- `components/providers/__tests__/kumi-wording.test.ts` fails when a Kumi word is missing or a sentence is English in one of the six.
+- Help page: `../kumi-mail-pages/languages/` (`words.txt`, `python3 build.py`, result in `out/`, and an `nginx.conf` that picks the language from `?lang=` or the browser; run `nginx -t` first). Build again whenever `help.html` changes.
+- Still English: privacy, terms and program policies (they wait for the lawyer), and the admin pages Kumi added.
+- The scam warning is shown in all seven, but its word rules read English, Thai and Chinese only. Links, senders and files are checked in every language.
 
 ## Merge of Bulwark 1.26.1 (from 1.23.0)
 

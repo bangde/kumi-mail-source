@@ -318,6 +318,7 @@ export interface SettingsState extends AccessibilitySettings {
   signatureSeparatorEnabled: boolean; // Prefix the signature with the RFC 3676 "-- " delimiter
   signatureDetails: SignatureDetails; // Titles around the name, job title, department, phone, mobile for the organisation signature (lib/org-signature.ts)
   requestReadReceiptDefault: boolean; // Pre-check "request read receipt" in the composer
+  scamWarnings: boolean; // Kumi Mail: the scam warning above a message (lib/kumi/scam)
   requestDsnDefault: boolean; // Pre-check "delivery notification" in the composer where the server takes DSN (#1883)
   requireTlsDefault: boolean; // Deliver every message over TLS only (REQUIRETLS), where the server takes it (#2265)
   archiveAfterReply: boolean; // Archive an Inbox message once a reply to it or a forward of it is sent
@@ -801,6 +802,7 @@ export const DEFAULT_SETTINGS = {
   signatureDetails: EMPTY_SIGNATURE_DETAILS,
   requestReadReceiptDefault: false,
   requestDsnDefault: false,
+  scamWarnings: true,
   requireTlsDefault: false,
   archiveAfterReply: false,
   readReceiptResponse: 'ask' as ReadReceiptResponse,

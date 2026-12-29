@@ -13,6 +13,7 @@ import { getLocaleDirection } from '@/i18n/direction';
 import { detectBrowserLocale } from '@/i18n/detect-locale';
 import { addPlainLanguage } from '@/i18n/plain-language';
 import { loadEnglishMessages, withEnglishFallback } from '@/i18n/english-catalog';
+import { withKumi } from '@/i18n/kumi-wording';
 import { LITE_ENGLISH, LiteRouteSkeleton } from './lite-intl-assets';
 import { fillIn } from '@/i18n/first-screen';
 import { registerPartialCatalog } from '@/i18n/catalog-ready';
@@ -23,10 +24,10 @@ type Messages = Record<string, unknown>;
 // Per-locale dynamic loaders so each catalog is its own lazy chunk. Importing
 // them all statically put every locale (~3 MB) in the critical client bundle,
 // which dominated time-to-mail-list. Each comes with English under it, for the
-// strings it hasn't translated. Exported so a test can pin this map to
+// strings it hasn't translated. A test pins this map (as LOCALE_LOADERS) to
 // SUPPORTED_LOCALES - a locale wired into routing but missing here renders as
 // English no matter what the picker says (#756).
-export const LOCALE_LOADERS: Record<string, () => Promise<Messages>> = {
+const CATALOG_LOADERS: Record<string, () => Promise<Messages>> = {
   ar: () => import('@/locales/ar/common.json').then((m) => withEnglishFallback(m.default)),
   ca: () => import('@/locales/ca/common.json').then((m) => withEnglishFallback(m.default)),
   cs: () => import('@/locales/cs/common.json').then((m) => withEnglishFallback(m.default)),
@@ -62,6 +63,11 @@ export const LOCALE_LOADERS: Record<string, () => Promise<Messages>> = {
   zh: () => import('@/locales/zh/common.json').then((m) => withEnglishFallback(m.default)),
   'zh-TW': () => import('@/locales/zh-TW/common.json').then((m) => withEnglishFallback(m.default)),
 };
+
+/** Kumi Mail: the same catalogs with Kumi's own wording on top, as the server hands them out. */
+export const LOCALE_LOADERS: Record<string, () => Promise<Messages>> = Object.fromEntries(
+  Object.entries(CATALOG_LOADERS).map(([locale, load]) => [locale, () => load().then((messages) => withKumi(locale, messages))]),
+);
 
 interface IntlProviderProps {
   locale: string;

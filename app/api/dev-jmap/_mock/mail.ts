@@ -1,6 +1,10 @@
 import { pointerTokenValue } from '@/lib/jmap/patch-pointer';
 import { ACCOUNT_ID, matchesFilter, matchesText, nextState, type MethodArgs, type MethodHandler, type MethodResult } from './protocol';
 import { emails, mailboxes, recomputeMailboxCounts, type MockEmail } from './mail-data';
+import { kumiScamSamples } from './kumi-scam-mail';
+
+const samples = kumiScamSamples();
+if (samples.length > 0) { emails.unshift(...samples); recomputeMailboxCounts(); }
 
 const scheduledSubmissions: Array<{ id: string; emailId: string; identityId: string; sendAt: string; undoStatus: 'pending' | 'final' | 'canceled' }> = [];
 const emailCreationIds = new Map<string, string>();

@@ -1,0 +1,86 @@
+{
+  "sidebar": {
+    "files": "云端硬盘"
+  },
+  "files": {
+    "title": "云端硬盘"
+  },
+  "settings": {
+    "tabs": {
+      "files": "云端硬盘"
+    },
+    "appearance": {
+      "all_mail": {
+        "folders_label": "统一列表中的文件夹",
+        "folders_description": "选择将此账户的哪些文件夹合并到“所有邮件”“未读”和“星标”列表中。"
+      },
+      "tint_list_rows": {
+        "label": "按标签颜色为列表行着色"
+      },
+      "favicon_unread_badge": {
+        "label": "在标签页和应用图标上显示未读数"
+      }
+    }
+  },
+  "global_search": {
+    "scope_files": "云端硬盘"
+  },
+  "desktopUi": {
+    "menu": {
+      "files": "云端硬盘"
+    }
+  },
+  "welcome": {
+    "tip_sidebar_apps": "{apps}在顶部栏中"
+  },
+  "kumi_scam": {
+    "title": "请小心这封邮件。",
+    "label": "诈骗警告",
+    "advice": "确认之前，不要付款、回复或打开链接。请用您已有的号码给发件人打电话。",
+    "real": "这是真的",
+    "spam": "移至垃圾邮件",
+    "more": "再显示 {count} 个迹象",
+    "setting": {
+      "title": "诈骗防护",
+      "label": "提醒我有风险的邮件",
+      "description": "打开邮件时检查发件人、链接、文件和文字。不使用 AI，任何内容都不会离开 Kumi Mail。它无法发现所有诈骗。"
+    },
+    "signs": {
+      "lookalike": "发件人地址 {address} 看起来像 {real}，但并不是同一个地址。",
+      "lookalike_reply": "您的回复会发送到 {address}。它看起来像 {real}，但并不是同一个地址。",
+      "name_address": "名称显示为 {shown}，但邮件来自 {address}。",
+      "name_brand": "邮件自称来自“{shown}”，但地址是 {address}。",
+      "reply_elsewhere": "您的回复会发送到免费邮箱 {address}，而不是发件人。",
+      "sender_check": "我们无法确认是谁发送的。",
+      "link_other": "有个链接显示为 {shown}，但打开的是 {address}。",
+      "link_lookalike": "有个链接会打开 {address}。它看起来像 {real}，但并不是同一个网站。",
+      "link_hidden": "有个链接以 {shown} 开头，但打开的是 {address}。",
+      "link_number": "有个链接打开的是一串数字地址 {address}，而不是有名称的网站。",
+      "file_program": "文件 {file} 可以在您的电脑上运行程序。",
+      "file_page": "文件 {file} 会打开一个网页。这类网页常常是假的登录页面。",
+      "bank_change": "它要求您付款到新的或已更改的银行账户。",
+      "asks_code": "它要求您发送密码或验证码。正规公司不会这样做。",
+      "gift_card": "它索要礼品卡和卡上的代码。",
+      "account_threat": "它说您的账户将被关闭或锁定。",
+      "dont_call": "它要求您不要打电话。"
+    }
+  },
+  "kumi_sample": {
+    "subject1": "项目进展 - 第一季度计划",
+    "preview1": "以下是最新的数据…",
+    "subject2": "回复：会议记录",
+    "preview2": "谢谢，我看过后回复您…",
+    "subject3": "账单 #4092",
+    "preview3": "请查收附件中的账单…"
+  },
+  "contacts": {
+    "activity": {
+      "recent_emails": "最近的邮件",
+      "upcoming_events": "即将到来的日程",
+      "load_failed": "无法加载"
+    }
+  },
+  "kumi_drag": {
+    "how": "按空格键拿起项目。拖动时使用方向键移动。再按空格键放到新位置，或按 Esc 键取消。"
+  }
+}

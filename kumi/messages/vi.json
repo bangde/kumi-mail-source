@@ -1,0 +1,72 @@
+{
+  "sidebar": {
+    "files": "Drive"
+  },
+  "files": {
+    "title": "Drive"
+  },
+  "settings": {
+    "tabs": {
+      "files": "Drive"
+    },
+    "downloads": {
+      "strip_diacritics": {
+        "description": "Đổi chữ có dấu thành chữ không dấu (ä → a, é → e). Hữu ích cho những công cụ làm hỏng tên tệp có dấu."
+      }
+    }
+  },
+  "global_search": {
+    "scope_files": "Drive"
+  },
+  "desktopUi": {
+    "menu": {
+      "files": "Drive"
+    }
+  },
+  "welcome": {
+    "tip_sidebar_apps": "{apps} nằm ở thanh phía trên"
+  },
+  "kumi_scam": {
+    "title": "Hãy cẩn thận với thư này.",
+    "label": "Cảnh báo lừa đảo",
+    "advice": "Đừng trả tiền, trả lời hoặc mở liên kết cho đến khi bạn chắc chắn. Hãy gọi cho người gửi qua số bạn có sẵn.",
+    "real": "Đây là thật",
+    "spam": "Chuyển vào Thư rác",
+    "more": "Hiện thêm {count} dấu hiệu",
+    "setting": {
+      "title": "Chống lừa đảo",
+      "label": "Cảnh báo tôi về thư đáng ngờ",
+      "description": "Kiểm tra người gửi, liên kết, tệp và nội dung khi bạn mở thư. Không dùng AI và không có gì rời khỏi Kumi Mail. Tính năng này không thể phát hiện mọi thứ."
+    },
+    "signs": {
+      "lookalike": "Địa chỉ người gửi {address} trông giống {real}, nhưng là địa chỉ khác.",
+      "lookalike_reply": "Thư trả lời của bạn sẽ gửi đến {address}. Địa chỉ này trông giống {real}, nhưng là địa chỉ khác.",
+      "name_address": "Tên hiển thị là {shown}, nhưng thư đến từ {address}.",
+      "name_brand": "Thư nói là từ “{shown}”, nhưng địa chỉ là {address}.",
+      "reply_elsewhere": "Thư trả lời của bạn sẽ gửi đến hộp thư miễn phí {address}, không phải đến người gửi.",
+      "sender_check": "Chúng tôi không xác nhận được ai đã gửi thư này.",
+      "link_other": "Một liên kết hiển thị {shown}, nhưng mở {address}.",
+      "link_lookalike": "Một liên kết mở {address}. Nó trông giống {real}, nhưng là trang khác.",
+      "link_hidden": "Một liên kết bắt đầu bằng {shown}, nhưng mở {address}.",
+      "link_number": "Một liên kết mở địa chỉ chỉ có số, {address}, thay vì một trang web có tên.",
+      "file_program": "Tệp {file} có thể chạy chương trình trên máy tính của bạn.",
+      "file_page": "Tệp {file} mở một trang web. Những trang như vậy thường là trang đăng nhập giả.",
+      "bank_change": "Thư yêu cầu bạn trả tiền vào tài khoản ngân hàng mới hoặc đã thay đổi.",
+      "asks_code": "Thư yêu cầu bạn gửi mật khẩu hoặc mã. Công ty thật không làm như vậy.",
+      "gift_card": "Thư đòi thẻ quà tặng và mã của thẻ.",
+      "account_threat": "Thư nói tài khoản của bạn sẽ bị đóng hoặc khóa.",
+      "dont_call": "Thư yêu cầu bạn đừng gọi điện."
+    }
+  },
+  "kumi_sample": {
+    "subject1": "Cập nhật dự án - kế hoạch quý 1",
+    "preview1": "Đây là số liệu mới nhất…",
+    "subject2": "Re: Ghi chú cuộc họp",
+    "preview2": "Cảm ơn, tôi sẽ xem và trả lời…",
+    "subject3": "Hóa đơn #4092",
+    "preview3": "Vui lòng xem hóa đơn đính kèm…"
+  },
+  "kumi_drag": {
+    "how": "Nhấn phím cách để nhấc mục lên. Khi kéo, dùng phím mũi tên để di chuyển. Nhấn phím cách lần nữa để thả vào chỗ mới, hoặc nhấn Escape để hủy."
+  }
+}

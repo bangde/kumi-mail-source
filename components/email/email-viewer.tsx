@@ -50,6 +50,7 @@ import { useQuietState } from "@/hooks/use-quiet-state";
 import { rememberedTrashOrigin } from "@/lib/trash-origin";
 import { type MessageActionEntry, type MessageActionKey, type MessageActionOptions } from "./message-actions";
 import { useMessageActionShortcut } from "./message-action-shortcuts";
+import { ScamWarning } from "@/components/kumi/scam-warning";
 import { PhishingMarkBanner } from "./phishing-mark-banner";
 import { OwnResponseBanner, hasOwnResponse } from "./own-response-banner";
 import { turnOffLinks } from "@/lib/phishing-links";
@@ -2033,6 +2034,7 @@ export function EmailViewer({
         {renderSenderCheckNotice(t, senderCheck)}
 
         {phishingMarked && <PhishingMarkBanner />}
+        {!phishingMarked && !isDraft && <ScamWarning email={email} onMoveToSpam={spamApplicable ? onMarkAsSpam : undefined} />}
 
         <PluginSlot name="email-banner" extraProps={pluginEmailProps} />
         {readerNoticesWanted && <PluginReaderNotices email={email} />}

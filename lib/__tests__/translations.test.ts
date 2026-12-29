@@ -136,7 +136,9 @@ describe('translations used in source code exist in en locale', () => {
   const usedKeys = [...usedKeysByFile.keys()].sort();
 
   it('all translation keys referenced in source should exist in en locale', () => {
-    const missing = usedKeys.filter((key) => resolveKey(referenceData, key) === undefined);
+    // Kumi Mail's own words are in kumi/messages, laid over the locale (i18n/kumi-wording.ts).
+    const kumi = JSON.parse(fs.readFileSync(path.join(rootDir, 'kumi/messages/en.json'), 'utf-8')) as Record<string, unknown>;
+    const missing = usedKeys.filter((key) => resolveKey(referenceData, key) === undefined && resolveKey(kumi, key) === undefined);
     const details = missing.map((key) => {
       const relativeFiles = (usedKeysByFile.get(key) ?? [])
         .map((filePath) => path.relative(rootDir, filePath))

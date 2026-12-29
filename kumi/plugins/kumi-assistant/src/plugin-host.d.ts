@@ -10,6 +10,7 @@ declare module '@plugin-host' {
     compose: { reply(emailId: string, reply?: { text?: string; all?: boolean }): Promise<boolean> };
     calendar: { createEvent(event: CalendarEventInput): Promise<CalendarEventView | null> };
     user: { getSelf(): Promise<{ accountId: string; email: string; name: string }> };
+    ui: { openExternalUrl(url: string): Promise<void> };
     toast: { success(message: string): void };
     i18n: {
       readonly timeZone: string;

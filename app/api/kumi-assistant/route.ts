@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { checkMailAccountAdmin } from '@/lib/admin/mail-account-admin';
+import { requireAdminAuth } from '@/lib/admin/session';
+import { getStalwartAdminAccessMode } from '@/lib/admin/stalwart-admin-access';
 import { isNoThirdPartyTrafficOn } from '@/lib/admin/third-party-mode';
 import { invalidJsonBody, notAuthenticated } from '@/lib/api/responses';
 import { readJsonBody } from '@/lib/api/json-body';
-import { aiState, dailyLimit, twentyClient, twentyState, type CardState } from '@/lib/kumi/assistant/config';
+import { aiState, dailyLimit, twentyClient, twentyState, type JanetStatus } from '@/lib/kumi/assistant/config';
 import { PROVIDERS, type ProviderId } from '@/lib/kumi/assistant/catalog';
+import { choiceState, companiesOf, readChoice, saveChoice } from '@/lib/kumi/assistant/consent';
 import { AiError, DRAFT_TONES, type AiCallOptions, type AiProvider, type AssistantThread, type DraftTone } from '@/lib/kumi/assistant/provider';
 import { askInOrder, providersFor, requestCountry, type Settings } from '@/lib/kumi/assistant/router';
 import { readSettings } from '@/lib/kumi/assistant/settings';
@@ -11,7 +15,7 @@ import { TwentyError } from '@/lib/kumi/assistant/twenty';
 import { logger } from '@/lib/logger';
 import { rejectCrossOriginRequest } from '@/lib/security/same-origin';
 import { getStore } from '@/lib/shared-store';
-import { getStalwartCredentials } from '@/lib/stalwart/credentials';
+import { getStalwartCredentials, type StalwartCredentials } from '@/lib/stalwart/credentials';
 
 // The server half of the Kumi Assistant plugin (kumi/plugins/kumi-assistant),
 // which posts here through api.http.post. The AI key and the Twenty key stay
@@ -68,24 +72,47 @@ export async function POST(request: NextRequest) {
     return null;
   });
   const place = { country: requestCountry(request.headers), noThirdParty: await isNoThirdPartyTrafficOn() };
-  const ai: CardState = settings ? aiState(settings, user, place) : 'off';
+  const allowed = settings ? aiState(settings, user, place) : 'off';
+  const providers = settings && allowed === 'ready' ? providersFor(settings, user, place) : [];
+  const to = companiesOf(providers);
+  // The admin allows a mailbox; the person in it turns Janet on.
+  const ai = allowed === 'ready' ? choiceState(await readChoice(creds.serverUrl, user), to) : allowed;
   const twenty = twentyState(user);
+  const status = (now: JanetStatus['ai']): JanetStatus => ({ ai: now, twenty, ...(allowed === 'ready' ? { to } : {}) });
 
   switch (body.action) {
     case 'status':
-      return reply({ ai, twenty });
+      return reply({ ...status(ai), ...(allowed === 'ready' ? {} : await adminPart(request, creds)) });
+    case 'turn-on': {
+      if (allowed !== 'ready') return refuse(allowed, 503);
+      // Only for the companies the person was shown; when they have changed since, the answer asks again.
+      const shown = Array.isArray(body.to) ? to.filter((name) => (body.to as unknown[]).includes(name)) : [];
+      return reply({ ...status(choiceState(await saveChoice(creds.serverUrl, user, true, shown), to)) });
+    }
+    case 'turn-off':
+      await saveChoice(creds.serverUrl, user, false, []);
+      return reply({ ...status(allowed === 'ready' ? 'declined' : allowed) });
     case 'summarise':
     case 'draft':
     case 'meeting':
       return settings && ai === 'ready'
-        ? runAi(request, body, user, creds.serverUrl, settings, providersFor(settings, user, place))
-        : refuse(ai, 503);
+        ? runAi(request, body, user, creds.serverUrl, settings, providers)
+        : refuse(allowed === 'ready' ? 'not_turned_on' : allowed, allowed === 'ready' ? 403 : 503);
     case 'twenty-lookup':
     case 'twenty-add':
       return twenty === 'ready' ? runTwenty(body) : refuse(twenty, 503);
     default:
       return refuse('bad_request', 400);
   }
+}
+
+/** Where an admin can change it; nothing for everybody else. */
+async function adminPart(request: NextRequest, creds: StalwartCredentials): Promise<Pick<JanetStatus, 'adminUrl'>> {
+  const origin = request.headers.get('origin');
+  if (!origin) return {};
+  const admin = !('error' in await requireAdminAuth(request))
+    || (await checkMailAccountAdmin(request, await getStalwartAdminAccessMode(), { creds })) !== null;
+  return admin ? { adminUrl: `${origin}/admin/ai-providers` } : {};
 }
 
 async function runAi(

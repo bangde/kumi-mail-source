@@ -2,7 +2,7 @@ import * as React from 'react';
 import api from '@plugin-host';
 import { Alert, Badge, Button, Card, Field, Input, Link, Row, Segmented, Spinner, Stack, Text, Textarea } from '@plugin-host/ui';
 import type { EmailReadView } from '@/lib/plugin-types';
-import type { CardState } from '@/lib/kumi/assistant/config';
+import type { JanetStatus } from '@/lib/kumi/assistant/config';
 import type { DraftTone, MeetingProposal } from '@/lib/kumi/assistant/provider';
 import type { TwentyLookup, TwentyPerson } from '@/lib/kumi/assistant/twenty';
 import { Janet } from './janet';
@@ -12,7 +12,7 @@ const { useEffect, useState } = React;
 const t = (key: string, vars?: Record<string, string | number>) => api.i18n.t(key, vars);
 
 const ERRORS = new Set([
-  'declined', 'too_long', 'busy', 'sign_in', 'daily_limit', 'provider_limit', 'twenty_sign_in', 'twenty_unreachable', 'twenty_failed', 'not_set_up', 'off',
+  'declined', 'too_long', 'busy', 'sign_in', 'daily_limit', 'provider_limit', 'twenty_sign_in', 'twenty_unreachable', 'twenty_failed', 'not_set_up', 'off', 'not_turned_on',
 ]);
 
 /** One request to the assistant's route; failures become a sentence for the user. */
@@ -300,11 +300,51 @@ function AddForm({ from, onCancel, onAdded }: { from: { name: string; email: str
 
 // ─── Panel ────────────────────────────────────────────────────
 
+/** For someone the admin allows, until they turn Janet on: what she does, who gets the email, and the button. */
+function WelcomeCard({ to, onChange }: { to: string[]; onChange: (status: JanetStatus) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const turnOn = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      onChange(await ask<JanetStatus>('turn-on', { to }));
+    } catch (failure) {
+      setError(messageOf(failure));
+    }
+    setBusy(false);
+  };
+  const names = to.map((name) => t('ai_of', { name })).join(t('or'));
+  return (
+    <Card title={<JanetTitle />}>
+      <Stack gap={3}>
+        <Text>{t('welcome')} {names ? t('welcome_sent', { names }) : t('welcome_own')}</Text>
+        {error && <Alert>{error}</Alert>}
+        <Row><Button size="sm" busy={busy} onClick={turnOn}>{t('turn_on')}</Button></Row>
+        <Text size="xs" tone="muted">{t('turn_off_hint')}</Text>
+      </Stack>
+    </Card>
+  );
+}
+
+/** For an admin, where the mailbox has no Janet. */
+function AdminCard({ ai, url }: { ai: JanetStatus['ai']; url: string }) {
+  return (
+    <Card title={<JanetTitle />}>
+      <Stack gap={3}>
+        <Text>{t(ai === 'not_set_up' ? 'admin_not_set_up' : 'admin_off')}</Text>
+        <Row><Button size="sm" variant="secondary" icon="settings" onClick={() => void api.ui.openExternalUrl(url)}>{t('open_ai_settings')}</Button></Row>
+        <Text size="xs" tone="muted">{t('admin_only')}</Text>
+      </Stack>
+    </Card>
+  );
+}
+
 export function Panel({ email }: { email?: EmailReadView | null }) {
-  const [state, setState] = useState<{ ai: CardState; twenty: CardState } | null>(null);
+  const [state, setState] = useState<JanetStatus | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    ask<{ ai: CardState; twenty: CardState }>('status').then(setState, (failure) => setError(messageOf(failure)));
+    ask<JanetStatus>('status').then(setState, (failure) => setError(messageOf(failure)));
   }, []);
 
   if (error) return <div className="p-3"><Alert>{error}</Alert></div>;
@@ -312,14 +352,15 @@ export function Panel({ email }: { email?: EmailReadView | null }) {
   if (!email) return null;
   const from = email.from[0];
   // Keyed by message, so an answer that arrives late never lands on another message.
+  // Someone without access gets nothing about Janet (the app leaves the panel out: hooks/use-janet-status.ts).
   return (
     <div className="p-3">
       <Stack gap={3}>
         {state.ai === 'ready' && <AiCard key={`ai-${email.id}`} email={email} />}
-        {state.ai === 'not_set_up' && <Card title={<JanetTitle />}><Text tone="muted">{t('ai_not_set_up')}</Text></Card>}
+        {state.ai === 'ask' && <WelcomeCard to={state.to ?? []} onChange={setState} />}
+        {state.adminUrl && <AdminCard ai={state.ai} url={state.adminUrl} />}
         {state.twenty === 'ready' && from?.email && <TwentyCard key={`twenty-${email.id}`} from={from} />}
         {state.twenty === 'not_set_up' && <Card title={t('twenty_title')}><Text tone="muted">{t('twenty_not_set_up')}</Text></Card>}
-        {state.ai === 'off' && <Card title={<JanetTitle />}><Text tone="muted">{t('ai_off')}</Text></Card>}
       </Stack>
     </div>
   );

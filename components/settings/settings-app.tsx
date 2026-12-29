@@ -52,6 +52,7 @@ import { PluginSettingsPage } from '@/components/settings/plugins-settings';
 import { NotificationSettings } from '@/components/settings/notification-settings';
 import { DelegatesSettings } from '@/components/settings/delegates/delegates-settings';
 import { RecoverDeletedSettings } from '@/components/settings/recover-deleted-settings';
+import { JANET_PLUGIN_ID, useJanetHidden } from '@/hooks/use-janet-status';
 import { useDeletedItemsRecovery } from '@/hooks/use-deleted-items-recovery';
 import { RECOVERY_SETTINGS_TAB } from '@/lib/recovery/archived-items';
 import { useRestriction } from '@/hooks/use-restriction';
@@ -367,7 +368,8 @@ export function SettingsApp({ linkSegments: routeSegments }: SettingsAppProps = 
   const messages = useMessages() as Record<string, unknown>;
   const allPlugins = usePluginStore((s) => s.plugins);
   // As the Plugins page lists them: without those the administrator turned off.
-  const installedPlugins = useMemo(() => allPlugins.filter((p) => p.stoppedByServer !== 'admin-off'), [allPlugins]);
+  const hideJanet = useJanetHidden(allPlugins);
+  const installedPlugins = useMemo(() => allPlugins.filter((p) => p.stoppedByServer !== 'admin-off' && !(hideJanet && p.id === JANET_PLUGIN_ID)), [allPlugins, hideJanet]);
   const installedThemes = useThemeStore((s) => s.installedThemes);
   // Admin-pinned apps are searchable too - users can't add them, but they're listed.
   const sidebarAppsList = useResolvedSidebarApps();

@@ -23,14 +23,15 @@ const DENSITY_PREVIEW: Record<Density, { py: string; gap: string; showAvatar: bo
 };
 
 function DensityPreview({ density }: { density: Density }) {
+  const t = useTranslations('kumi_sample');
   const cfg = DENSITY_PREVIEW[density];
   // The list leaves the preview line out when Show preview is off, so the
   // sample does too.
   const showPreview = useSettingsStore((state) => state.showPreview) && cfg.showPreview;
   const rows = [
-    { unread: true,  sender: 'Alice Johnson',  subject: 'Project update - Q1 roadmap', preview: 'Here are the latest numbers from…' },
-    { unread: false, sender: 'Bob Smith',       subject: 'Re: Meeting notes',           preview: 'Thanks, will review and get back...' },
-    { unread: true,  sender: 'Carol Lee',       subject: 'Invoice #4092',               preview: 'Please find attached the invoice…' },
+    { unread: true,  sender: 'Alice Johnson',  subject: t('subject1'), preview: t('preview1') },
+    { unread: false, sender: 'Bob Smith',       subject: t('subject2'),           preview: t('preview2') },
+    { unread: true,  sender: 'Carol Lee',       subject: t('subject3'),               preview: t('preview3') },
   ];
 
   return (

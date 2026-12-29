@@ -9,6 +9,12 @@ import type { ConfigData } from '@/hooks/use-config';
  */
 export type HelpLinkId = 'statement' | 'feedback' | 'help' | 'easy_read' | 'sign_language';
 
+/** Kumi Mail: the Help page in the reader's language (kumi-mail-pages/languages). The page itself falls back to English. */
+export function helpIn(url: string, locale: string): string {
+  if (!/^https?:\/\//i.test(url)) return url;
+  try { const u = new URL(url); u.searchParams.set('lang', locale); return u.toString(); } catch { return url; }
+}
+
 export interface HelpLink {
   id: HelpLinkId;
   href: string;

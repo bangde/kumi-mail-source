@@ -1,0 +1,223 @@
+{
+  "sidebar": {
+    "files": "ドライブ",
+    "remove_account": "アカウントを削除",
+    "remove_account_confirm": "この端末から {account} を削除しますか？あとで追加し直せます。"
+  },
+  "files": {
+    "title": "ドライブ",
+    "share": "共有",
+    "shared": "共有中",
+    "shared_with_me": "自分と共有",
+    "shared_by": "{name} さんが共有"
+  },
+  "settings": {
+    "tabs": {
+      "files": "ドライブ"
+    },
+    "notifications": {
+      "push": {
+        "status_lite": "Bulwark Lite ではウェブプッシュを使えません。Bulwark サーバーが必要です。"
+      },
+      "push_all": {
+        "title": "すべてのアカウント",
+        "description": "複数のアカウントのプッシュ通知をまとめてオン／オフにします。ブラウザーの登録は 1 つで全アカウントに使えます。",
+        "select_all": "接続中のアカウントをすべて選択",
+        "state_on": "通知オン",
+        "state_off": "通知オフ"
+      },
+      "email": {
+        "inbox_only": "受信トレイのみ",
+        "inbox_only_desc": "受信トレイに届いたメールだけを通知します。フィルターで別のフォルダーに移されたメールは通知しません"
+      }
+    },
+    "account": {
+      "backup": {
+        "title": "アカウント一覧のバックアップ",
+        "description": "このブラウザーのアカウント一覧を、あなただけが知るパスワードで暗号化してサーバーに保存し、別の端末で復元できます。メールボックスのパスワードは保存されません。復元したアカウントにはそれぞれサインインしてください。",
+        "description_passwords": "このブラウザーのアカウント一覧を、あなただけが知るパスワードで暗号化してサーバーに保存し、別の端末で復元できます。メールボックスのパスワードも含めると、復元したアカウントに自動でサインインできます。",
+        "status_none": "{account} の一覧は保存されていません。",
+        "status_saved": "{account} の一覧が保存されています。",
+        "save": "一覧を保存",
+        "restore": "一覧を復元",
+        "delete": "保存した一覧を削除",
+        "delete_confirm": "保存したアカウント一覧をサーバーから削除しますか？",
+        "password": "バックアップ用パスワード",
+        "password_hint": "10 文字以上にしてください。再発行はできません。忘れた場合は、新しいパスワードで一覧を保存し直してください。",
+        "restore_hint": "一覧を保存したときに決めたパスワードです。",
+        "confirm": "パスワードの確認",
+        "include_passwords": "メールボックスのパスワードも含める",
+        "include_passwords_hint": "ここでパスワードを使ってサインインしているアカウントは、復元後に自動でサインインします。バックアップ用パスワードを知っている人は、一覧のすべてのメールボックスに入れます。",
+        "saved": "一覧を保存しました（{count, plural, other {# 件のアカウント}}）。",
+        "restored": "追加したアカウント：{added}。すでにあり更新したアカウント：{updated}。新しいアカウントはアカウント一覧から開いてサインインしてください。",
+        "restored_signed_in": "追加したアカウント：{added}。すでにあり更新したアカウント：{updated}。",
+        "skipped": "{count, plural, other {# 件のアカウント}}は追加されませんでした。アカウント数の上限に達しています。",
+        "saved_passwords": "{count, plural, other {# 件のアカウント}}のパスワードを含めました。",
+        "signed_in": "保存したパスワードで {count, plural, other {# 件のアカウント}}にサインインしました。",
+        "sign_in_failed": "{count, plural, other {保存したパスワード # 件}}が拒否されました。アカウント一覧からサインインしてください。",
+        "deleted": "保存した一覧を削除しました。",
+        "prompt_title": "ほかのアカウントを復元しますか？",
+        "prompt_description": "{account} のアカウント一覧が保存されています。バックアップ用パスワードを入力するとこのブラウザーに追加できます。あとで設定から行うこともできます。",
+        "prompt_not_now": "今はしない",
+        "cancel": "キャンセル",
+        "prompt_done": "完了",
+        "errors": {
+          "mismatch": "パスワードが一致しません。",
+          "password_length": "10 文字以上にしてください。",
+          "unlock_failed": "パスワードが違うか、別のアカウント用に保存された一覧です。",
+          "owner_signin_required": "このアカウントにサインインし直してから、もう一度お試しください。",
+          "https_required": "安全な（HTTPS）接続が必要です。",
+          "storage_failed": "サーバーが一覧を読み込めないか保存できませんでした。あとでもう一度お試しください。"
+        }
+      }
+    },
+    "appearance": {
+      "unified_mailbox": {
+        "cross_account": {
+          "label": "すべてのアカウントをまとめる",
+          "description": "統合メールボックスに、使用中のアカウントだけでなく接続中のすべてのアカウントをまとめます。"
+        }
+      },
+      "all_mail": {
+        "account_hint": "{account} に適用されます。",
+        "no_folders": "使えるフォルダーがありません。",
+        "folders_label": "統合リストに含めるフォルダー",
+        "folders_description": "このアカウントのどのフォルダーを、すべてのメール、未読、スター付きの一覧にまとめるかを選びます。"
+      },
+      "tint_list_rows": {
+        "description": "メールの行に最初のタグの色を付けます。オフにすると行は無地になり、色はタグの点とラベルにだけ表示されます。",
+        "label": "タグの色で行に色を付ける"
+      },
+      "favicon_unread_badge": {
+        "label": "タブとアプリのアイコンに未読数を表示"
+      }
+    },
+    "language_region": {
+      "date_locale": {
+        "label": "日付の形式",
+        "description": "数字の日付の並び順（日、月、年）",
+        "auto": "自動",
+        "dmy": "日/月/年",
+        "mdy": "月/日/年"
+      },
+      "time_zone": {
+        "label": "タイムゾーン",
+        "description": "ブラウザーのタイムゾーンではなく、選んだタイムゾーンでメールとカレンダーの時刻を表示します",
+        "auto": "自動（{zone}）",
+        "preview_now": "現在："
+      }
+    },
+    "email_behavior": {
+      "attachment_reminder": {
+        "add": "追加"
+      }
+    },
+    "advanced": {
+      "refresh_cache": {
+        "label": "保存データを更新",
+        "button": "更新"
+      }
+    }
+  },
+  "global_search": {
+    "scope_files": "ドライブ",
+    "no_subject": "（件名なし）"
+  },
+  "desktopUi": {
+    "menu": {
+      "files": "ドライブ"
+    }
+  },
+  "welcome": {
+    "tip_sidebar_apps": "{apps}は上のバーにあります"
+  },
+  "kumi_scam": {
+    "title": "このメールにご注意ください。",
+    "label": "詐欺の警告",
+    "advice": "確認できるまで、支払い、返信、リンクを開くことはしないでください。すでに知っている番号で差出人に電話してください。",
+    "real": "本物です",
+    "spam": "迷惑メールに移動",
+    "more": "ほかの {count} 件の兆候を表示",
+    "setting": {
+      "title": "詐欺対策",
+      "label": "危険なメールを警告する",
+      "description": "メールを開いたときに、差出人、リンク、ファイル、文章を確認します。AI は使わず、内容が Kumi Mail の外に出ることはありません。すべてを見つけられるわけではありません。"
+    },
+    "signs": {
+      "lookalike": "差出人のアドレス {address} は {real} に似ていますが、別のアドレスです。",
+      "lookalike_reply": "返信は {address} に送られます。{real} に似ていますが、別のアドレスです。",
+      "name_address": "名前には {shown} と表示されていますが、メールは {address} から届いています。",
+      "name_brand": "「{shown}」からと書かれていますが、アドレスは {address} です。",
+      "reply_elsewhere": "返信は差出人ではなく、無料メールの {address} に送られます。",
+      "sender_check": "誰が送信したか確認できませんでした。",
+      "link_other": "{shown} と表示されたリンクが、実際には {address} を開きます。",
+      "link_lookalike": "リンクが {address} を開きます。{real} に似ていますが、別のサイトです。",
+      "link_hidden": "{shown} で始まるリンクが、実際には {address} を開きます。",
+      "link_number": "リンクが、名前のあるサイトではなく数字だけのアドレス {address} を開きます。",
+      "file_program": "ファイル {file} は、パソコンでプログラムを実行できます。",
+      "file_page": "ファイル {file} はウェブページを開きます。このようなページは偽のサインイン画面であることがよくあります。",
+      "bank_change": "新しい、または変更された銀行口座への支払いを求めています。",
+      "asks_code": "パスワードやコードを送るよう求めています。本物の会社はそのようなことをしません。",
+      "gift_card": "ギフトカードとそのコードを求めています。",
+      "account_threat": "アカウントが閉鎖またはロックされると書かれています。",
+      "dont_call": "電話をしないよう求めています。"
+    }
+  },
+  "kumi_sample": {
+    "subject1": "プロジェクトの進捗 - 第1四半期の計画",
+    "preview1": "最新の数字は次のとおりです…",
+    "subject2": "Re: 会議メモ",
+    "preview2": "ありがとうございます。確認してご連絡します…",
+    "subject3": "請求書 #4092",
+    "preview3": "添付の請求書をご確認ください…"
+  },
+  "login": {
+    "mobile_handoff": {
+      "title": "Bulwark モバイルアプリを開きますか？",
+      "confirm": "アプリに引き継ぐ",
+      "cancel": "ウェブメールを使い続ける",
+      "description": "このサインインページは、この端末のアプリから開かれました。{username} のサインインがアプリに引き継がれます。Bulwark モバイルアプリからサインインを始めた場合だけ続けてください。"
+    }
+  },
+  "email_viewer": {
+    "archive_mailbox_not_found": "アーカイブ用のフォルダーが見つからないため、メールをアーカイブできません"
+  },
+  "email_composer": {
+    "attach_photos": "写真と動画",
+    "attach_files": "ファイル"
+  },
+  "contacts": {
+    "detail": {
+      "section_contact": "連絡先の詳細",
+      "section_work": "仕事",
+      "section_personal": "個人",
+      "email_default_label": "メール",
+      "phone_default_label": "電話",
+      "address_default_label": "住所",
+      "online_service_default_label": "オンライン",
+      "organization_label": "組織",
+      "title_label": "役職",
+      "role_label": "役割",
+      "language_label": "言語",
+      "related_default_label": "関係者"
+    },
+    "activity": {
+      "no_emails": "最近のメールはありません",
+      "no_events": "今後の予定はありません",
+      "no_subject": "（件名なし）",
+      "no_title": "（タイトルなし）",
+      "unknown_sender": "不明な差出人",
+      "all_day": "終日",
+      "recent_emails": "最近のメール",
+      "upcoming_events": "今後の予定",
+      "load_failed": "読み込めませんでした"
+    },
+    "groups": {
+      "no_member_emails": "このグループにはメールアドレスのあるメンバーがいません。",
+      "send_email_to": "宛先"
+    }
+  },
+  "kumi_drag": {
+    "how": "スペースキーで項目をつかみ、矢印キーで動かします。もう一度スペースキーを押すと置き、Esc キーで取り消します。"
+  }
+}

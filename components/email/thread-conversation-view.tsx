@@ -117,6 +117,7 @@ import { onPanelRequest } from "@/lib/plugin-sandbox/panel-requests";
 import { useRemoteContentBlockedByOrg } from "@/hooks/use-third-party-mode";
 import { AskPlace, readerPlace } from "./mail-ask";
 import { ConversationHeaderActions, type ConversationActions } from "./conversation-header-actions";
+import { ScamWarning } from "@/components/kumi/scam-warning";
 import { PhishingMarkBanner } from "./phishing-mark-banner";
 import { OwnResponseBanner, hasOwnResponse } from "./own-response-banner";
 import { LicenseActivationBanner } from "./license-activation-banner";
@@ -1045,6 +1046,7 @@ export function ConversationEmailBody({
     <div ref={bodyRootRef} className={className}>
       {/* A security warning first, so it is read before a file is opened. */}
       {phishingMarked && <PhishingMarkBanner className="px-4" />}
+      {!phishingMarked && !email.keywords?.$draft && <ScamWarning email={email} padding="px-4" />}
       {/* Attachments: right under the message's header and its security
           warning, above the other notices and the body, on one line; the
           rest behind "Show N more". Inline images stay in the body, so a

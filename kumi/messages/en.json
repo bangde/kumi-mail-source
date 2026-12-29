@@ -45,5 +45,48 @@
         }
       }
     }
+  },
+  "kumi_scam": {
+    "title": "Be careful with this email.",
+    "label": "Scam warning",
+    "advice": "Don't pay, reply or open links until you are sure. Call the sender on a number you already have.",
+    "real": "It's real",
+    "spam": "Move to Spam",
+    "more": "{count, plural, one {Show 1 more sign} other {Show # more signs}}",
+    "setting": {
+      "title": "Scam protection",
+      "label": "Warn me about risky emails",
+      "description": "Looks at the sender, the links, the files and the words when you open an email. No AI, and nothing leaves Kumi Mail. It can't catch everything."
+    },
+    "signs": {
+      "lookalike": "The sender's address, {address}, looks like {real}, but it is a different one.",
+      "lookalike_reply": "Your reply would go to {address}. It looks like {real}, but it is a different one.",
+      "name_address": "The name shows {shown}, but the email comes from {address}.",
+      "name_brand": "It says it is from “{shown}”, but the address is {address}.",
+      "reply_elsewhere": "Your reply would go to a free mailbox, {address}, not to the sender.",
+      "sender_check": "We could not confirm who sent it.",
+      "link_other": "A link shows {shown}, but opens {address}.",
+      "link_lookalike": "A link opens {address}. It looks like {real}, but it is a different site.",
+      "link_hidden": "A link starts with {shown}, but opens {address}.",
+      "link_number": "A link opens a bare number, {address}, and not a named website.",
+      "file_program": "The file {file} can run a program on your computer.",
+      "file_page": "The file {file} opens a web page. Such pages are often fake sign-in pages.",
+      "bank_change": "It asks you to pay into a new or changed bank account.",
+      "asks_code": "It asks you to send a password or a code. Real companies don't do that.",
+      "gift_card": "It asks for gift cards and their codes.",
+      "account_threat": "It says your account will be closed or locked.",
+      "dont_call": "It asks you not to call."
+    }
+  },
+  "kumi_sample": {
+    "subject1": "Project update - Q1 roadmap",
+    "preview1": "Here are the latest numbers from…",
+    "subject2": "Re: Meeting notes",
+    "preview2": "Thanks, will review and get back...",
+    "subject3": "Invoice #4092",
+    "preview3": "Please find attached the invoice…"
+  },
+  "kumi_drag": {
+    "how": "To pick up an item, press the space bar. While dragging, use the arrow keys to move it. Press space again to drop it in its new place, or press escape to cancel."
   }
 }

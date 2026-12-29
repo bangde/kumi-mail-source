@@ -20,6 +20,8 @@ export interface ProviderInfo {
   name: string;
   /** Who gets the email, for the small print. */
   company: string;
+  /** The same for the person who turns Janet on, in one word; empty when nothing leaves the own network. */
+  sentTo: string;
   /** Suggestions; the first is the default. The page can load the provider's own list. */
   models: readonly ModelInfo[];
   /** The provider has no list to load with a key. */
@@ -48,6 +50,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     id: 'claude',
     name: 'Claude',
     company: 'Anthropic',
+    sentTo: 'Anthropic',
     models: [
       { id: 'claude-opus-5-5', input: 4, output: 20 },
       { id: 'claude-opus-5-6', input: 4, output: 20 },
@@ -63,6 +66,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     id: 'openai',
     name: 'OpenAI',
     company: 'OpenAI',
+    sentTo: 'OpenAI',
     models: [
       { id: 'gpt-6.2-sol', input: 2, output: 10 },
       { id: 'gpt-6.3-astra', input: 8, output: 40 },
@@ -78,6 +82,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     id: 'gemini',
     name: 'Gemini',
     company: 'Google',
+    sentTo: 'Google',
     models: [
       { id: 'gemini-3.8-flash', input: 0.75, output: 3.75, change: { on: '2027-01-01', input: 1.5, output: 7.5 } },
       { id: 'gemini-4-hydrogen', input: 1.5, output: 7.5 },
@@ -91,6 +96,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     id: 'gemini-cloud',
     name: 'Gemini on Google Cloud',
     company: 'Google Cloud',
+    sentTo: 'Google',
     noList: true,
     models: [
       { id: 'gemini-3.8-flash', input: 0.75, output: 3.75, change: { on: '2027-01-01', input: 1.5, output: 7.5 } },
@@ -105,6 +111,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     id: 'grok',
     name: 'Grok',
     company: 'xAI',
+    sentTo: 'xAI',
     models: [{ id: 'grok-4.7', input: 2, output: 6 }],
     keyUrl: 'https://console.x.ai',
     rules: 'xAI publishes no list of countries for its API. Ask xAI before you add Hong Kong.',
@@ -115,6 +122,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     id: 'deepseek',
     name: 'DeepSeek',
     company: 'DeepSeek (China)',
+    sentTo: 'DeepSeek (China)',
     models: [
       { id: 'deepseek-flash', input: 0.3, output: 1.2 },
       { id: 'deepseek-v4-pro', input: 1.32, output: 3.96 },
@@ -128,6 +136,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     id: 'local',
     name: 'Local model',
     company: 'your own computer',
+    sentTo: '',
     models: [],
     keyUrl: '',
     rules: 'Email stays on your own network. Works with Ollama, LM Studio, vLLM and anything else that offers the OpenAI chat API.',

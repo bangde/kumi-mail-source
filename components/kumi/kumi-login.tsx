@@ -11,11 +11,12 @@ import { LoginLanguagePicker } from "@/components/auth/login-language-picker";
 import { useKumiPolicyT } from "@/components/kumi/strings";
 import { useConfig } from "@/hooks/use-config";
 import { withBasePath } from "@/lib/browser-navigation";
+import { helpIn } from "@/lib/help-links";
 import "./kumi-login.css";
 
 export type KumiLoginStep = "email" | "password";
 
-// Kumi's own strings. English and Thai now; other languages fall back to English.
+// Kumi's own strings. The languages of kumi/messages; the others fall back to English.
 const STRINGS = {
   en: {
     sign_in: "Sign in",
@@ -47,12 +48,88 @@ const STRINGS = {
     family: "Kumi Mail เป็นส่วนหนึ่งของผลิตภัณฑ์ในกลุ่ม Kumi โดย S.J Consulting Group Asia Company Limited",
     tag: "Kumi Mail",
   },
+  zh: {
+    sign_in: "登录",
+    welcome: "欢迎",
+    subtitle: "使用您的 Kumi Crew 电子邮件地址打开邮箱。",
+    confirm: "继续之前，请先确认是您本人。",
+    next: "下一步",
+    need_help: "需要帮助？",
+    private_window: "不是您的电脑？请使用无痕窗口登录。",
+    change_account: "使用其他电子邮件地址",
+    help: "帮助",
+    privacy: "隐私",
+    terms: "条款",
+    family: "Kumi Mail 是 Kumi 产品系列的一员，由 S.J Consulting Group Asia Company Limited 提供。",
+    tag: "Kumi Mail",
+  },
+  "zh-TW": {
+    sign_in: "登入",
+    welcome: "歡迎",
+    subtitle: "使用您的 Kumi Crew 電子郵件地址開啟信箱。",
+    confirm: "繼續之前，請先確認是您本人。",
+    next: "下一步",
+    need_help: "需要協助？",
+    private_window: "不是您的電腦？請使用無痕視窗登入。",
+    change_account: "使用其他電子郵件地址",
+    help: "說明",
+    privacy: "隱私權",
+    terms: "條款",
+    family: "Kumi Mail 是 Kumi 產品系列的一員，由 S.J Consulting Group Asia Company Limited 提供。",
+    tag: "Kumi Mail",
+  },
+  ja: {
+    sign_in: "サインイン",
+    welcome: "ようこそ",
+    subtitle: "Kumi Crew のメールアドレスでメールボックスを開きます。",
+    confirm: "続けるには、ご本人であることを確認してください。",
+    next: "次へ",
+    need_help: "お困りですか？",
+    private_window: "ご自分のパソコンではありませんか？プライベートウィンドウでサインインしてください。",
+    change_account: "別のメールアドレスを使う",
+    help: "ヘルプ",
+    privacy: "プライバシー",
+    terms: "利用規約",
+    family: "Kumi Mail は S.J Consulting Group Asia Company Limited が提供する Kumi ファミリーの製品です。",
+    tag: "Kumi Mail",
+  },
+  ko: {
+    sign_in: "로그인",
+    welcome: "환영합니다",
+    subtitle: "Kumi Crew 이메일 주소로 메일함을 여세요.",
+    confirm: "계속하려면 먼저 본인인지 확인해 주세요.",
+    next: "다음",
+    need_help: "도움이 필요하세요?",
+    private_window: "내 컴퓨터가 아닌가요? 시크릿 창에서 로그인하세요.",
+    change_account: "다른 이메일 주소 사용",
+    help: "도움말",
+    privacy: "개인정보 보호",
+    terms: "이용약관",
+    family: "Kumi Mail은 S.J Consulting Group Asia Company Limited가 제공하는 Kumi 제품군입니다.",
+    tag: "Kumi Mail",
+  },
+  vi: {
+    sign_in: "Đăng nhập",
+    welcome: "Chào mừng",
+    subtitle: "Dùng địa chỉ email Kumi Crew của bạn để mở hộp thư.",
+    confirm: "Để tiếp tục, trước tiên hãy xác nhận đó là bạn.",
+    next: "Tiếp theo",
+    need_help: "Cần trợ giúp?",
+    private_window: "Không phải máy tính của bạn? Hãy đăng nhập bằng cửa sổ riêng tư.",
+    change_account: "Dùng địa chỉ email khác",
+    help: "Trợ giúp",
+    privacy: "Quyền riêng tư",
+    terms: "Điều khoản",
+    family: "Kumi Mail thuộc gia đình sản phẩm Kumi, của S.J Consulting Group Asia Company Limited.",
+    tag: "Kumi Mail",
+  },
 } as const;
 type KumiKey = keyof typeof STRINGS.en;
 
 export function useKumiT() {
   const locale = useLocale();
-  const table = (STRINGS as Record<string, Record<KumiKey, string>>)[locale.split("-")[0]] ?? STRINGS.en;
+  const all = STRINGS as Record<string, Record<KumiKey, string>>;
+  const table = all[locale] ?? all[locale.split("-")[0]] ?? STRINGS.en;
   return (key: KumiKey) => table[key] ?? STRINGS.en[key];
 }
 
@@ -110,13 +187,19 @@ export function KumiLoginHeader({ step, username, onBack, heading }: { step: Kum
   );
 }
 
+// The company in the family line opens its own website (29 December 2026).
+const COMPANY = "S.J Consulting Group Asia Company Limited";
+const COMPANY_URL = "https://sjconsultinggroup.com";
+
 /** Under the card: the language on the left, the links on the right, and the family line below them. */
 export function KumiLoginFooter() {
   const k = useKumiT();
   const p = useKumiPolicyT();
+  const [before, after] = k("family").split(COMPANY);
+  const locale = useLocale();
   const { helpUrl, loginPrivacyPolicyUrl, loginImprintUrl, programPoliciesUrl, loginWebsiteUrl } = useConfig();
   const links: Array<[string, string | undefined]> = [
-    [k("help"), helpUrl],
+    [k("help"), helpUrl && helpIn(helpUrl, locale)],
     [k("privacy"), loginPrivacyPolicyUrl],
     [k("terms"), loginImprintUrl],
     [p("policies"), programPoliciesUrl],
@@ -130,7 +213,7 @@ export function KumiLoginFooter() {
           <a key={href} href={href} target="_blank" rel="noopener noreferrer">{label}</a>
         ))}
       </nav>
-      <p className="kumi-login-family">{k("family")}</p>
+      <p className="kumi-login-family">{before}<a href={COMPANY_URL} target="_blank" rel="noopener noreferrer">{COMPANY}</a>{after}</p>
     </div>
   );
 }
@@ -145,7 +228,9 @@ export function KumiEmailStepNote() {
 export function KumiLoginActions({ step, busy, children, forgotUrl }: { step: KumiLoginStep; busy: boolean; children: ReactNode; forgotUrl?: string }) {
   const k = useKumiT();
   const { helpUrl } = useConfig();
-  const quiet = step === "email" ? helpUrl : forgotUrl;
+  const locale = useLocale();
+  const target = step === "email" ? helpUrl : forgotUrl;
+  const quiet = target && helpIn(target, locale);
   return (
     <div className="kumi-login-actions">
       {step === "email" && quiet && <a href={quiet} target="_blank" rel="noopener noreferrer" className="kumi-login-quiet">{k("need_help")}</a>}

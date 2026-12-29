@@ -1,9 +1,9 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Accessibility, BookOpen, HelpCircle, MessageReport, HandLoveYou } from '@/components/icons';
 import { useConfig } from '@/hooks/use-config';
-import { helpLinksFrom, type HelpLink, type HelpLinkId } from '@/lib/help-links';
+import { helpIn, helpLinksFrom, type HelpLink, type HelpLinkId } from '@/lib/help-links';
 import { cn } from '@/lib/cn';
 
 const ICONS: Record<HelpLinkId, typeof Accessibility> = {
@@ -17,7 +17,8 @@ const ICONS: Record<HelpLinkId, typeof Accessibility> = {
 /** The configured accessibility and help links, in their fixed order. */
 export function useHelpLinks(): HelpLink[] {
   const { accessibilityStatementUrl, accessibilityFeedbackUrl, helpUrl, easyReadUrl, signLanguageUrl } = useConfig();
-  return helpLinksFrom({ accessibilityStatementUrl, accessibilityFeedbackUrl, helpUrl, easyReadUrl, signLanguageUrl });
+  const locale = useLocale();
+  return helpLinksFrom({ accessibilityStatementUrl, accessibilityFeedbackUrl, helpUrl: helpUrl && helpIn(helpUrl, locale), easyReadUrl, signLanguageUrl });
 }
 
 function LinkText({ link }: { link: HelpLink }) {

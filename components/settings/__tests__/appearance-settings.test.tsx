@@ -47,7 +47,7 @@ describe('density sample', () => {
   // The density sample on Settings > Appearance draws the rows the way the
   // list does: no preview line while Show preview is off.
 
-  const PREVIEW_TEXT = /Here are the latest numbers from/;
+  const PREVIEW_TEXT = /kumi_sample.preview1/; // Kumi Mail: the sample is translated (kumi/messages)
 
   beforeEach(() => {
     usePolicyStore.setState({ policy: { ...DEFAULT_POLICY } });

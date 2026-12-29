@@ -1,5 +1,6 @@
 import { mergeMessages } from './merge-messages';
 import { addPlainLanguage } from './plain-language';
+import { withKumi } from './kumi-wording';
 import { firstScreenPaths, pickMessages } from './first-screen';
 
 type Messages = Record<string, unknown>;
@@ -25,14 +26,4 @@ export async function loadCatalog(locale: string): Promise<Messages> {
  */
 export async function loadFirstScreenCatalog(locale: string, pathname = '/'): Promise<Messages> {
   return pickMessages(await loadCatalog(locale), firstScreenPaths(pathname));
-}
-
-/**
- * Kumi Mail: its own wording on top of the catalog ("Drive" for Files), from
- * kumi/messages/<locale>.json; English's under every other locale. See KUMI_CHANGES.md.
- */
-async function withKumi(locale: string, messages: Messages): Promise<Messages> {
-  const english = (await import('@/kumi/messages/en.json')).default as Messages;
-  const own = await import(`@/kumi/messages/${locale}.json`).then((m) => m.default as Messages).catch(() => null);
-  return mergeMessages(mergeMessages(messages, locale === 'en' || !own ? english : {}), own ?? {});
 }
