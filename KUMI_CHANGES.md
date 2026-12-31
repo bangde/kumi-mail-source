@@ -209,3 +209,9 @@ What needed more than keeping both sides, to look at again on the next merge:
 - A stored number without a code is never given one: the picker says "Code" until someone picks a country. A new number starts with the country of the computer's time zone. A number nobody changed is saved exactly as it was.
 - `lib/contacts/phone-search.ts` (new): "081 234 5678" finds "+66 81 234 5678" in the contact list and the global search.
 - Core files touched: `components/contacts/contact-form.tsx`, `contact-detail.tsx` (number spaced, country beside it), `components/settings/signature-details-section.tsx`, `lib/contacts/contact-list-order.ts`, `lib/global-search/providers/contacts.ts`. Words: `kumi_country_code` in `kumi/messages/`.
+
+## Password help
+
+- `lib/password-strength.ts` (new): weak, medium or strong, and a made password. It only advises: nothing is refused here that the mail server would take.
+- `components/ui/password-input.tsx` (new): a password field with an eye. `components/kumi/new-password-help.tsx` (new): the bar, and "Make a strong password for me" with Copy.
+- Core files touched: `components/settings/account-security-settings.tsx` (Password & sign-in) and `app/(main)/admin/change-password/page.tsx` get all three; `components/account-archive-prompt.tsx` and `components/settings/account-archive-settings.tsx` (saved accounts) get the eye only. Words: `kumi_password` in `kumi/messages/`.

@@ -119,5 +119,16 @@
     "none": "Không có mã quốc gia",
     "search": "Tìm quốc gia hoặc mã",
     "no_match": "Không tìm thấy quốc gia"
+  },
+  "kumi_password": {
+    "hint": "Ít nhất 8 ký tự.",
+    "weak": "Yếu. Hãy đặt dài hơn, ví dụ dùng ba hoặc bốn từ.",
+    "medium": "Trung bình. Thêm một từ nữa là mạnh.",
+    "strong": "Mạnh. Mật khẩu này khó đoán.",
+    "make": "Tạo mật khẩu mạnh cho tôi",
+    "save_now": "Mật khẩu mới của bạn. Hãy lưu ngay:",
+    "copy": "Sao chép",
+    "copied": "Đã sao chép",
+    "keep": "Hãy lưu vào trình quản lý mật khẩu hoặc ghi lại. Chúng tôi không thể hiển thị lại sau này."
   }
 }

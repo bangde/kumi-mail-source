@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { PasswordInput } from '@/components/ui/password-input';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePolicyStore } from '@/stores/policy-store';
 import { useConfig } from '@/hooks/use-config';
@@ -135,8 +135,8 @@ export function AccountArchiveSettings() {
           onSubmit={e => { e.preventDefault(); void (mode === 'save' ? save() : restore()); }}
         >
           <label className="block text-sm font-medium" htmlFor={`${id}-password`}>{t('password')}</label>
-          <Input
-            id={`${id}-password`} type="password" value={password} required autoFocus
+          <PasswordInput
+            id={`${id}-password`} value={password} required autoFocus
             minLength={mode === 'save' ? ARCHIVE_MIN_PASSWORD : undefined}
             autoComplete={mode === 'save' ? 'new-password' : 'current-password'}
             aria-describedby={`${id}-hint`} onChange={e => setPassword(e.target.value)}
@@ -147,8 +147,8 @@ export function AccountArchiveSettings() {
           {mode === 'save' && (
             <>
               <label className="block text-sm font-medium" htmlFor={`${id}-confirm`}>{t('confirm')}</label>
-              <Input
-                id={`${id}-confirm`} type="password" value={confirmation} required autoComplete="new-password"
+              <PasswordInput
+                id={`${id}-confirm`} value={confirmation} required autoComplete="new-password"
                 onChange={e => setConfirmation(e.target.value)}
               />
               {passwordsAllowed && (

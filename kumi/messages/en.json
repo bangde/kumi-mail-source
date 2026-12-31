@@ -140,5 +140,16 @@
     "none": "No country code",
     "search": "Search country or code",
     "no_match": "No country found"
+  },
+  "kumi_password": {
+    "hint": "At least 8 characters.",
+    "weak": "Weak. Make it longer, for example with three or four words.",
+    "medium": "Medium. One more word makes it strong.",
+    "strong": "Strong. This one is hard to guess.",
+    "make": "Make a strong password for me",
+    "save_now": "Your new password. Save it now:",
+    "copy": "Copy",
+    "copied": "Copied",
+    "keep": "Keep it in your password manager, or write it down. We can’t show it again later."
   }
 }

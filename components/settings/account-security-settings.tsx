@@ -5,9 +5,11 @@ import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
 import { useFormatter, useTranslations } from 'next-intl';
 import QRCode from 'qrcode';
 import * as OTPAuth from 'otpauth';
-import { Shield, Smartphone, Lock, Trash2, Plus, Eye, EyeOff, Copy, Check, Loader2, ChevronDown, Unlock, KeyRound, Password } from '@/components/icons';
+import { Shield, Smartphone, Lock, Trash2, Plus, Copy, Check, Loader2, ChevronDown, Unlock, KeyRound, Password } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { PasswordInput } from '@/components/ui/password-input';
+import { MakePassword, PasswordStrengthBar } from '@/components/kumi/new-password-help';
 import { DateField } from '@/components/ui/date-field';
 import { SettingsSection, SettingItem, ToggleSwitch, AdvancedOnly } from './settings-section';
 import { useAccountSecurityStore, type AppPasswordInfo, type ApiKeyInfo, type AppCredentialInput } from '@/stores/account-security-store';
@@ -15,6 +17,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useAccountStore } from '@/stores/account-store';
 import { toast } from '@/stores/toast-store';
 import { cn } from '@/lib/cn';
+import { MIN_PASSWORD_LENGTH } from '@/lib/password-strength';
 import { sanitizeI18nHtml } from '@/lib/email-sanitization';
 import { IS_LITE } from '@/lib/lite';
 import { isPasswordSession } from '@/lib/auth/password-session';
@@ -31,21 +34,21 @@ import { SectionLoading, SectionTitle, useLabelIds } from './security-section-pa
 function PasswordChangeSection() {
   const t = useTranslations('settings.security');
   const labelFor = useLabelIds();
-  const tLogin = useTranslations('login');
   const { changePassword, isSaving, otpEnabled } = useAccountSecurityStore();
   const [currentPassword, setCurrentPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const username = useAuthStore((s) => s.username);
+  const ownWords = (username ?? '').split(/[@.]/);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (newPassword.length < 8) {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
       setError(t('password.error_min_length'));
       return;
     }
@@ -61,6 +64,7 @@ function PasswordChangeSection() {
       setOtpCode('');
       setNewPassword('');
       setConfirmPassword('');
+      setShowNew(false);
       // Stalwart revokes the account's tokens with the old password, refresh
       // token included, so a password plus TOTP session ends here (#1432).
       // Not for another account opened meanwhile.
@@ -84,25 +88,13 @@ function PasswordChangeSection() {
       <form onSubmit={handleSubmit} className="space-y-3">
         <div>
           <label htmlFor={labelFor("current")} className="text-xs text-muted-foreground mb-1 block">{t('password.current')}</label>
-          <div className="relative">
-            <Input
-              id={labelFor("current")}
-              type={showCurrent ? 'text' : 'password'}
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              required
-              autoComplete="current-password"
-              className="pe-10"
-            />
-            <IconButton
-              label={showCurrent ? tLogin('hide_password') : tLogin('show_password')}
-              aria-pressed={showCurrent}
-              onClick={() => setShowCurrent(!showCurrent)}
-              className="absolute end-1 top-1/2 -translate-y-1/2 text-muted-foreground"
-            >
-              {showCurrent ? <EyeOff /> : <Eye />}
-            </IconButton>
-          </div>
+          <PasswordInput
+            id={labelFor("current")}
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            required
+            autoComplete="current-password"
+          />
         </div>
         {otpEnabled && (
           <div>
@@ -120,39 +112,36 @@ function PasswordChangeSection() {
         )}
         <div>
           <label htmlFor={labelFor("new")} className="text-xs text-muted-foreground mb-1 block">{t('password.new')}</label>
-          <div className="relative">
-            <Input
-              id={labelFor("new")}
-              type={showNew ? 'text' : 'password'}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-              minLength={8}
-              autoComplete="new-password"
-              className="pe-10"
-            />
-            <IconButton
-              label={showNew ? tLogin('hide_password') : tLogin('show_password')}
-              aria-pressed={showNew}
-              onClick={() => setShowNew(!showNew)}
-              className="absolute end-1 top-1/2 -translate-y-1/2 text-muted-foreground"
-            >
-              {showNew ? <EyeOff /> : <Eye />}
-            </IconButton>
-          </div>
+          <PasswordInput
+            id={labelFor("new")}
+            aria-describedby={labelFor("strength")}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            required
+            minLength={MIN_PASSWORD_LENGTH}
+            autoComplete="new-password"
+            shown={showNew}
+            onShownChange={setShowNew}
+          />
+          <PasswordStrengthBar id={labelFor("strength")} password={newPassword} own={ownWords} />
         </div>
         <div>
           <label htmlFor={labelFor("confirm")} className="text-xs text-muted-foreground mb-1 block">{t('password.confirm')}</label>
-          <Input
+          <PasswordInput
             id={labelFor("confirm")}
-            type="password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             required
-            minLength={8}
+            minLength={MIN_PASSWORD_LENGTH}
             autoComplete="new-password"
+            shown={showNew}
+            onShownChange={setShowNew}
           />
         </div>
+        <MakePassword
+          password={newPassword}
+          onMake={(made) => { setNewPassword(made); setConfirmPassword(made); setShowNew(true); setError(null); }}
+        />
         {error && (
           <p className="text-xs text-destructive">{error}</p>
         )}

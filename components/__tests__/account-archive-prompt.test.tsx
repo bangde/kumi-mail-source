@@ -45,6 +45,8 @@ describe('AccountArchiveRestorePrompt', () => {
     render(<AccountArchiveRestorePrompt />);
     expect(await screen.findByRole('dialog')).toHaveTextContent('prompt_title');
     fill('not the password');
+    fireEvent.click(screen.getByRole('button', { name: 'show_password' }));
+    expect(screen.getByLabelText('password')).toHaveAttribute('type', 'text');
     fireEvent.submit(screen.getByLabelText('password').closest('form')!);
     expect(await screen.findByRole('alert', {}, { timeout: 5000 })).toHaveTextContent('errors.unlock_failed');
 

@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { ModalShell } from '@/components/ui/modal-shell';
-import { Input } from '@/components/ui/input';
+import { PasswordInput } from '@/components/ui/password-input';
 import { useConfig } from '@/hooks/use-config';
 import { useAccountStore } from '@/stores/account-store';
 import { useAuthStore } from '@/stores/auth-store';
@@ -101,8 +101,8 @@ function RestoreDialog({ owner, close }: { owner: ArchiveOwner; close: () => voi
       ) : (
         <form className="space-y-3" onSubmit={e => { e.preventDefault(); void restore(); }}>
           <label className="block text-sm font-medium" htmlFor={`${id}-password`}>{t('password')}</label>
-          <Input
-            id={`${id}-password`} type="password" value={password} required autoFocus autoComplete="current-password"
+          <PasswordInput
+            id={`${id}-password`} value={password} required autoFocus autoComplete="current-password"
             aria-describedby={`${id}-hint`} onChange={e => setPassword(e.target.value)}
           />
           <p id={`${id}-hint`} className="text-xs text-muted-foreground">{t('restore_hint')}</p>

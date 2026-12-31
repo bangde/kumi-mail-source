@@ -6,10 +6,12 @@ import { Loader2 } from '@/components/icons';
 import { navigateAdmin } from '@/hooks/use-admin-navigation';
 import { apiFetch } from '@/lib/browser-navigation';
 import { Button } from '@/components/ui/button';
+import { PasswordInput } from '@/components/ui/password-input';
+import { MakePassword, PasswordStrengthBar } from '@/components/kumi/new-password-help';
 import { AdminPageHeader } from '@/components/admin/page-header';
 import { useAdminFeedback } from '@/components/admin/feedback';
 import { inputClass } from '@/components/admin/config-items';
-import { cn } from '@/lib/cn';
+import { MIN_PASSWORD_LENGTH } from '@/lib/password-strength';
 import { useTimeoutWhileMounted } from '@/hooks/use-timeout-while-mounted';
 
 export default function ChangePasswordPage() {
@@ -21,6 +23,7 @@ export default function ChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNew, setShowNew] = useState(false);
   const setMessage = useAdminFeedback();
   const [loading, setLoading] = useState(false);
   const later = useTimeoutWhileMounted();
@@ -28,7 +31,7 @@ export default function ChangePasswordPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    if (newPassword.length < 8) {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
       setMessage({ type: 'error', text: t('too_short') });
       return;
     }
@@ -50,6 +53,7 @@ export default function ChangePasswordPage() {
         setCurrentPassword('');
         setNewPassword('');
         setConfirmPassword('');
+        setShowNew(false);
         later(() => navigateAdmin('/admin'), 2000);
       } else {
         const data = await res.json().catch(() => ({}));
@@ -62,11 +66,11 @@ export default function ChangePasswordPage() {
     }
   }
 
-  const fields = [
-    { id: 'current', label: tFields('current'), value: currentPassword, set: setCurrentPassword, autoComplete: 'current-password' },
-    { id: 'new', label: tFields('new'), value: newPassword, set: setNewPassword, autoComplete: 'new-password' },
-    { id: 'confirm', label: tFields('confirm'), value: confirmPassword, set: setConfirmPassword, autoComplete: 'new-password' },
-  ] as const;
+  const label = 'text-sm font-medium text-foreground';
+  const fresh = {
+    required: true, minLength: MIN_PASSWORD_LENGTH, autoComplete: 'new-password',
+    className: inputClass, shown: showNew, onShownChange: setShowNew,
+  };
 
   return (
     <div className="max-w-md">
@@ -74,21 +78,26 @@ export default function ChangePasswordPage() {
 
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        {fields.map((field) => (
-          <div key={field.id} className="space-y-1.5">
-            <label htmlFor={`password-${field.id}`} className="text-sm font-medium text-foreground">{field.label}</label>
-            <input
-              id={`password-${field.id}`}
-              type="password"
-              value={field.value}
-              onChange={(e) => field.set(e.target.value)}
-              required
-              minLength={field.id === 'current' ? undefined : 8}
-              autoComplete={field.autoComplete}
-              className={cn(inputClass, 'w-full')}
-            />
-          </div>
-        ))}
+        <div className="space-y-1.5">
+          <label htmlFor="password-current" className={label}>{tFields('current')}</label>
+          <PasswordInput
+            id="password-current" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)}
+            required autoComplete="current-password" className={inputClass}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="password-new" className={label}>{tFields('new')}</label>
+          <PasswordInput
+            id="password-new" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
+            aria-describedby="password-strength" {...fresh}
+          />
+          <PasswordStrengthBar id="password-strength" password={newPassword} />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="password-confirm" className={label}>{tFields('confirm')}</label>
+          <PasswordInput id="password-confirm" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} {...fresh} />
+        </div>
+        <MakePassword password={newPassword} onMake={(made) => { setNewPassword(made); setConfirmPassword(made); setShowNew(true); }} />
 
         <Button type="submit" size="sm" disabled={loading} className="gap-2">
           {loading && <Loader2 className="h-4 w-4 animate-spin" />}
