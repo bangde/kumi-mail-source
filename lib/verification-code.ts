@@ -152,6 +152,10 @@ const LINKED_BY = /(?::|=|(?<!\p{L})(?:is|lautet|ist|est|es|è|é|är|er|jest|je
 
 const LETTER = /\p{L}/u;
 
+// Kumi: the PIN of a phone conference, which follows the number to dial in every
+// language: "Join by phone (US) +1 234-567-8900 PIN: 768348105".
+const DIAL_IN_PIN = /\+\d[\d ().-]{6,18}\d\s*PIN\s*:?\s*$/;
+
 /** Text around a candidate, not starting or ending inside a word, so that
  *  "off" cut from "offiziellen" does not read as a word of its own. */
 function contextWindow(text: string, from: number, to: number): string {
@@ -193,6 +197,7 @@ function scoreCandidate(text: string, raw: string, start: number, keywords: Span
     return null;
   }
   if (LABELLED_AS_OTHER.test(before)) return null;
+  if (DIAL_IN_PIN.test(before)) return null;
   if (PROMO_WORDS.test(contextWindow(text, start - 60, end + 40))) return null;
 
   let best = Infinity;

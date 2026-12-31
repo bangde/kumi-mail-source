@@ -1,17 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { configManager } from '@/lib/admin/config-manager';
 import { checkMailAccountAdmin } from '@/lib/admin/mail-account-admin';
 import { requireAdminAuth } from '@/lib/admin/session';
 import { getStalwartAdminAccessMode } from '@/lib/admin/stalwart-admin-access';
 import { isNoThirdPartyTrafficOn } from '@/lib/admin/third-party-mode';
 import { invalidJsonBody, notAuthenticated } from '@/lib/api/responses';
 import { readJsonBody } from '@/lib/api/json-body';
-import { aiState, dailyLimit, twentyClient, twentyState, type JanetStatus } from '@/lib/kumi/assistant/config';
+import { aiState, planOf, twentyClient, twentyState, type JanetStatus } from '@/lib/kumi/assistant/config';
 import { PROVIDERS, type ProviderId } from '@/lib/kumi/assistant/catalog';
 import { choiceState, companiesOf, readChoice, saveChoice } from '@/lib/kumi/assistant/consent';
+import { likelyUsage } from '@/lib/kumi/assistant/free-budget';
 import { AiError, DRAFT_TONES, type AiCallOptions, type AiProvider, type AssistantThread, type DraftTone } from '@/lib/kumi/assistant/provider';
 import { askInOrder, providersFor, requestCountry, type Settings } from '@/lib/kumi/assistant/router';
 import { readSettings } from '@/lib/kumi/assistant/settings';
 import { TwentyError } from '@/lib/kumi/assistant/twenty';
+import { httpUrlOrEmpty } from '@/lib/config-validation';
 import { logger } from '@/lib/logger';
 import { rejectCrossOriginRequest } from '@/lib/security/same-origin';
 import { getStore } from '@/lib/shared-store';
@@ -78,13 +81,16 @@ export async function POST(request: NextRequest) {
   // The admin allows a mailbox; the person in it turns Janet on.
   const ai = allowed === 'ready' ? choiceState(await readChoice(creds.serverUrl, user), to) : allowed;
   const twenty = twentyState(user);
-  const status = (now: JanetStatus['ai']): JanetStatus => ({ ai: now, twenty, ...(allowed === 'ready' ? { to } : {}) });
+  const pages = allowed === 'ready' ? await ownPages() : {};
+  const status = (now: JanetStatus['ai']): JanetStatus => ({ ai: now, twenty, ...(allowed === 'ready' ? { to, ...pages } : {}) });
 
   switch (body.action) {
     case 'status':
       return reply({ ...status(ai), ...(allowed === 'ready' ? {} : await adminPart(request, creds)) });
     case 'turn-on': {
       if (allowed !== 'ready') return refuse(allowed, 503);
+      // The words beside the button say that pressing it confirms this.
+      if (body.adult !== true) return refuse('bad_request', 400);
       // Only for the companies the person was shown; when they have changed since, the answer asks again.
       const shown = Array.isArray(body.to) ? to.filter((name) => (body.to as unknown[]).includes(name)) : [];
       return reply({ ...status(choiceState(await saveChoice(creds.serverUrl, user, true, shown), to)) });
@@ -106,6 +112,14 @@ export async function POST(request: NextRequest) {
   }
 }
 
+/** Privacy and Terms, for the words beside "Turn on Janet". */
+async function ownPages(): Promise<Pick<JanetStatus, 'privacyUrl' | 'termsUrl'>> {
+  await configManager.ensureLoaded();
+  const page = (key: string) => httpUrlOrEmpty(configManager.get<string>(key, ''));
+  const [privacyUrl, termsUrl] = [page('loginPrivacyPolicyUrl'), page('loginImprintUrl')];
+  return { ...(privacyUrl ? { privacyUrl } : {}), ...(termsUrl ? { termsUrl } : {}) };
+}
+
 /** Where an admin can change it; nothing for everybody else. */
 async function adminPart(request: NextRequest, creds: StalwartCredentials): Promise<Pick<JanetStatus, 'adminUrl'>> {
   const origin = request.headers.get('origin');
@@ -124,14 +138,19 @@ async function runAi(
   const tone = body.tone as DraftTone;
   if (body.action === 'draft' && !DRAFT_TONES.includes(tone)) return refuse('bad_request', 400);
 
-  const limit = dailyLimit();
+  const { free, limit } = planOf(settings, user);
   const { counters } = getStore();
   const key = `kumi-assistant:${serverUrl}:${user}`;
   const reserved = await counters.reserve([{ key, max: limit, windowMs: DAY_MS }]);
-  if (!reserved.ok) return refuse('daily_limit', 429, { limit });
+  if (!reserved.ok) {
+    return free && settings.limits.paid > limit
+      ? refuse('daily_limit_free', 429, { limit, paid: settings.limits.paid })
+      : refuse('daily_limit', 429, { limit });
+  }
+  const freeUse = free ? { budget: settings.freeBudget, likely: likelyUsage(thread) } : undefined;
 
   const ask = async <T>(work: (provider: AiProvider, options: AiCallOptions) => Promise<T>) => {
-    const { value, provider } = await askInOrder(settings, providers, work, request.signal, AI_TIMEOUT_MS);
+    const { value, provider } = await askInOrder(settings, providers, work, request.signal, AI_TIMEOUT_MS, freeUse);
     // The panel says who answered, since that is who got the email.
     return { value, by: PROVIDERS[provider].name };
   };
@@ -154,7 +173,7 @@ async function runAi(
     // cancelled request may still have cost money. A cancel (the user left, the
     // timeout) aborts the provider's request through the signal above.
     const code = error instanceof AiError ? error.code : 'failed';
-    return refuse(code, 502);
+    return refuse(code, code === 'free_budget' ? 429 : 502);
   }
 }
 

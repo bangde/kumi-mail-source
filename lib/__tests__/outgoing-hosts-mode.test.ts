@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
@@ -52,18 +53,18 @@ async function setMode(on: boolean) {
 }
 
 /** Whether an email would go to an AI provider that is in use and has a key. */
-async function aiReached(id: ProviderId): Promise<boolean> {
+async function aiReached(id: ProviderId, key = 'sk-test-0000000000000000', entry = `kumi-ai-${id}`): Promise<boolean> {
   const { defaultSettings, saveKey } = await import('@/lib/kumi/assistant/settings');
   const { makeProvider, providersFor } = await import('@/lib/kumi/assistant/router');
   const { isNoThirdPartyTrafficOn } = await import('@/lib/admin/third-party-mode');
   // Only while the key is sealed: with a secret, the icon routes ask for a signed-in user.
   process.env.SESSION_SECRET = 'test-secret-that-is-long-enough-for-sealing';
-  const settings = { ...defaultSettings(), keys: (await saveKey(id, 'sk-test-0000000000000000')).keys };
+  const settings = { ...defaultSettings(), keys: (await saveKey(id, key)).keys };
   settings.providers[id].inUse = true;
   if (!providersFor(settings, 'ann@example.com', { country: null, noThirdParty: await isNoThirdPartyTrafficOn() }).includes(id)) { delete process.env.SESSION_SECRET; return false; }
   await makeProvider(settings, id).summarise({ subject: 'x', messages: [{ from: 'a', to: 'b', date: '', text: 'x' }] }).catch(() => {});
   delete process.env.SESSION_SECRET;
-  return fetchedHosts().includes(new URL(`https://${OUTGOING_HOSTS.find((h) => h.id === `kumi-ai-${id}`)!.host}`).hostname);
+  return fetchedHosts().includes(new URL(`https://${OUTGOING_HOSTS.find((h) => h.id === entry)!.host}`).hostname);
 }
 
 /** Whether the code behind each registry entry would reach its host right now. */
@@ -119,6 +120,10 @@ const probes: Record<string, () => Promise<boolean>> = {
   'kumi-ai-openai': () => aiReached('openai'),
   'kumi-ai-gemini': () => aiReached('gemini'),
   'kumi-ai-gemini-cloud': () => aiReached('gemini-cloud'),
+  'kumi-ai-google-sign-in': () => aiReached('gemini-cloud', JSON.stringify({
+    type: 'service_account', project_id: 'kumi-test-1', private_key_id: 'k1', client_email: 'janet@kumi-test-1.iam.gserviceaccount.com',
+    private_key: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  }), 'kumi-ai-google-sign-in'),
   'kumi-ai-grok': () => aiReached('grok'),
   'kumi-ai-deepseek': () => aiReached('deepseek'),
 };

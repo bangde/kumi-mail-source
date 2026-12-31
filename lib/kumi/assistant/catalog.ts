@@ -45,6 +45,17 @@ const COMMON = [
   'AE', 'AU', 'CA', 'CH', 'DE', 'ES', 'FR', 'GB', 'ID', 'IN', 'IT', 'JP', 'KH', 'KR', 'LA', 'MY', 'NL', 'NZ', 'PH', 'SG', 'TH', 'TW', 'US', 'VN',
 ] as const;
 
+/**
+ * Not for clients to begin with; the admin can change the list. Hong Kong: no
+ * page of Google's says that Gemini on Google Cloud may be offered there, so not
+ * before Google says it in writing. The EU: its AI Act (Article 50) asks for
+ * marks on AI text that Janet doesn't make.
+ */
+export const CLOSED_TO_CLIENTS = [
+  'HK',
+  'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
+] as const;
+
 export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   claude: {
     id: 'claude',
@@ -102,8 +113,8 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
       { id: 'gemini-3.8-flash', input: 0.75, output: 3.75, change: { on: '2027-01-01', input: 1.5, output: 7.5 } },
       { id: 'gemini-4-hydrogen', input: 1.5, output: 7.5 },
     ],
-    keyUrl: 'https://console.cloud.google.com/apis/credentials',
-    rules: 'The Gemini for Hong Kong clients: Google sends places without the Gemini API here, and Google Cloud has a Hong Kong region. Needs a Google Cloud API key.',
+    keyUrl: 'https://console.cloud.google.com/iam-admin/serviceaccounts',
+    rules: 'Google points places without the Gemini API, such as Hong Kong, to this service, but no page of Google\'s says yes or no for Hong Kong: ask Google in writing before a client there gets it. Clients need Google\'s server sign-in; an API key is for testing. Not for people under 18.',
     rulesUrl: 'https://docs.cloud.google.com/vertex-ai/docs/general/locations',
     countries: [...COMMON, 'HK'],
   },

@@ -13,6 +13,8 @@ export interface Choice {
   on: boolean;
   /** The companies the person said yes to, as PROVIDERS' `sentTo`. */
   to: string[];
+  /** The person confirmed that they are 18 or over, as Google's terms ask. */
+  adult?: boolean;
   at: string;
 }
 type Choices = Record<string, Choice>;
@@ -38,13 +40,14 @@ export async function readChoice(serverUrl: string, user: string): Promise<Choic
   return own(parse((await adminStateDocs().get(FILE))?.data), keyOf(serverUrl, user));
 }
 
-/** ready: said yes to every company in `to`. ask: not asked yet, or not about all of them. */
+/** ready: 18 or over, and said yes to every company in `to`. ask: not asked yet, or not about all of it. */
 export function choiceState(choice: Choice | null, to: string[]): 'ready' | 'ask' | 'declined' {
   if (!choice) return 'ask';
   if (choice.on !== true) return 'declined';
-  return Array.isArray(choice.to) && to.every((name) => choice.to.includes(name)) ? 'ready' : 'ask';
+  return choice.adult === true && Array.isArray(choice.to) && to.every((name) => choice.to.includes(name)) ? 'ready' : 'ask';
 }
 
+/** A yes is only for someone who confirmed that they are 18 or over: the caller checks. */
 export async function saveChoice(serverUrl: string, user: string, on: boolean, to: string[]): Promise<Choice> {
   const key = keyOf(serverUrl, user);
   let next!: Choice;
@@ -53,7 +56,7 @@ export async function saveChoice(serverUrl: string, user: string, on: boolean, t
     const before = own(all, key);
     // A yes adds to an earlier yes; a no ends it.
     const kept = on && before?.on === true && Array.isArray(before.to) ? before.to : [];
-    next = { on, to: on ? [...new Set([...kept, ...to])] : [], at: new Date().toISOString() };
+    next = { on, to: on ? [...new Set([...kept, ...to])] : [], ...(on ? { adult: true } : {}), at: new Date().toISOString() };
     return JSON.stringify({ ...all, [key]: next }, null, 2);
   });
   return next;

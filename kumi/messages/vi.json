@@ -7,7 +7,8 @@
   },
   "settings": {
     "tabs": {
-      "files": "Drive"
+      "files": "Drive",
+      "phone": "Tải ứng dụng"
     },
     "downloads": {
       "strip_diacritics": {
@@ -68,5 +69,55 @@
   },
   "kumi_drag": {
     "how": "Nhấn phím cách để nhấc mục lên. Khi kéo, dùng phím mũi tên để di chuyển. Nhấn phím cách lần nữa để thả vào chỗ mới, hoặc nhấn Escape để hủy."
+  },
+  "pwa_install": {
+    "title": "Cài đặt ứng dụng {appName}"
+  },
+  "kumi_phone": {
+    "title": "Dùng ứng dụng Kumi Mail",
+    "intro": "Miễn phí và không cần tải từ cửa hàng ứng dụng. Ứng dụng mở như mọi ứng dụng khác, trên máy tính và điện thoại của bạn.",
+    "computer": "Trên máy tính này",
+    "computer_intro": "Dành cho Windows, Mac và Linux. Ứng dụng có cửa sổ và biểu tượng riêng.",
+    "computer_done": "Máy tính này đã có ứng dụng Kumi Mail.",
+    "chrome_menu": "Nhấp vào menu <menu></menu> ở góc trên bên phải.",
+    "chrome_install": "Chọn <b>Truyền, lưu và chia sẻ</b>, rồi chọn <install>Cài đặt Kumi Mail</install> hoặc <b>Cài đặt trang dưới dạng ứng dụng</b> và xác nhận.",
+    "edge_menu": "Nhấp vào <more>Cài đặt và nhiều hơn nữa</more> ở góc trên bên phải.",
+    "edge_install": "Chọn <b>Các công cụ khác</b>, rồi <b>Ứng dụng</b>, rồi chọn <install>Cài đặt Kumi Mail</install> hoặc <b>Cài đặt site này dưới dạng ứng dụng</b> và xác nhận.",
+    "safari_menu": "Trên thanh menu ở đầu màn hình, chọn <b>Tệp</b>, rồi <b>Thêm vào Dock</b>.",
+    "safari_add": "Nhấp <b>Thêm</b>. Cần macOS Sonoma trở lên.",
+    "other_browser": "Mở <b>{address}</b> trong Chrome hoặc Edge, hoặc trong Safari trên máy Mac, rồi làm theo các bước ở đó.",
+    "scan": "Quét mã này bằng camera điện thoại",
+    "scan_next": "Nhấn vào liên kết hiện ra, rồi làm theo các bước dành cho điện thoại của bạn bên dưới.",
+    "no_camera": "Không có camera? Nhập <b>{address}</b> vào trình duyệt trên điện thoại.",
+    "qr_alt": "Mã QR mở {address}",
+    "iphone": "iPhone và iPad",
+    "android": "Android",
+    "iphone_open": "Mở liên kết trong <b>Safari</b>.",
+    "iphone_share": "Nhấn <share>Chia sẻ</share>. Nếu không thấy, hãy nhấn <more>Thêm</more> trước.",
+    "iphone_add": "Chọn <add>Thêm vào MH chính</add>, rồi nhấn <b>Thêm</b>.",
+    "android_open": "Mở liên kết trong <b>Chrome</b>.",
+    "android_menu": "Nhấn vào menu <menu></menu> ở góc trên bên phải.",
+    "android_add": "Nhấn <install>Cài đặt ứng dụng</install> hoặc <b>Thêm vào màn hình chính</b>, rồi xác nhận.",
+    "sign_in": "Mở Kumi Mail từ màn hình chính và đăng nhập.",
+    "safe": "Để an toàn, mã QR chỉ mở Kumi Mail. Bạn vẫn đăng nhập bằng mật khẩu của mình.",
+    "page_title": "Cài đặt ứng dụng Kumi Mail",
+    "page_intro": "Chỉ mất chưa đến một phút.",
+    "in_app": "Liên kết mở bên trong ứng dụng khác, chẳng hạn LINE? Hãy mở bằng Safari hoặc Chrome trước.",
+    "install": "Cài đặt ứng dụng Kumi Mail",
+    "i_use_android": "Tôi dùng Android",
+    "i_use_iphone": "Tôi dùng iPhone",
+    "open": "Để sau, mở Kumi Mail"
+  },
+  "find_time": {
+    "directory_off": "Kumi Mail không thể tra cứu người trên máy chủ này nên không hiển thị giờ bận của họ.",
+    "unknown_note": "Kumi Mail chỉ thấy giờ bận trong các lịch được chia sẻ với bạn. Với những người này, nó không phân biệt được rảnh hay chưa chia sẻ.",
+    "unavailable": "Máy chủ này không có thông tin rảnh/bận, nên Kumi Mail không thể gợi ý thời gian."
+  },
+  "kumi_country_code": {
+    "country_code": "Mã quốc gia",
+    "code": "Mã",
+    "none": "Không có mã quốc gia",
+    "search": "Tìm quốc gia hoặc mã",
+    "no_match": "Không tìm thấy quốc gia"
   }
 }

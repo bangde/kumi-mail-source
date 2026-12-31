@@ -32,6 +32,7 @@ export const LITE_BUILT_IN_HOSTS = [
   "api.openai.com",
   "generativelanguage.googleapis.com",
   "aiplatform.googleapis.com",
+  "oauth2.googleapis.com",
   "api.x.ai",
   "api.deepseek.com",
   "openpgpkey.",

@@ -32,7 +32,7 @@ beforeEach(() => {
     settings: defaultSettings(),
     keys: each((id) => (ready.includes(id) ? { state: 'saved' as const, ready: true, hint: 'abcd' } : { state: 'missing' as const, ready: false })),
     usage: each(() => ({ today: NONE, last30: NONE })),
-    lockedOff: false, noThirdParty: false, readOnly: false, country: 'TH', userLimit: 200,
+    lockedOff: false, noThirdParty: false, readOnly: false, country: 'TH', userLimit: 200, freeSpent: 1.5,
   };
   apiFetch.mockReset().mockImplementation(async (_url: string, init: RequestInit) => {
     const body = init.body ? JSON.parse(String(init.body)) : {};
@@ -128,6 +128,22 @@ describe('AI providers page', () => {
     expect(within(await card('claude')).getByText('Backup 1')).toBeInTheDocument();
     expect(sent.some((s) => s.method === 'PUT')).toBe(false);
     expect(screen.getByRole('button', { name: 'Compare' })).toBeDisabled();
+  });
+  it('notes a client\'s yes at once, and keeps the page\'s other edits', async () => {
+    const client = { client: 'm12', name: 'Acme', mailboxes: ['*@acme.test'], countries: ['HK'], allowed: ['gemini-cloud' as const], on: true };
+    view.settings.companies = [client];
+    render(<AiProvidersPage />);
+    const entry = within(await screen.findByTestId('ai-client'));
+    expect(entry.getByText(/clients from Hong Kong don't get Janet/)).toBeInTheDocument();
+    fireEvent.click(entry.getByRole('checkbox', { name: 'DeepSeek' }));
+    fireEvent.change(entry.getByLabelText('Acme: who said yes'), { target: { value: 'Ann' } });
+    fireEvent.change(entry.getByLabelText('Acme: the day of the yes'), { target: { value: '2026-12-30' } });
+    fireEvent.blur(entry.getByLabelText('Acme: the day of the yes'));
+    const agreed = { by: 'Ann', on: '2026-12-30' };
+    apiFetch.mockResolvedValueOnce(Response.json({ ...view, settings: { ...view.settings, companies: [{ ...client, agreed }] } }));
+    fireEvent.click(entry.getByRole('button', { name: 'Note the yes' }));
+    expect(await entry.findByText(/Said yes to Janet: Ann, 2026-12-30/)).toBeInTheDocument();
+    expect(entry.getByRole('checkbox', { name: 'DeepSeek' })).toBeChecked();
   });
   it('shows why nobody gets the AI while the server locks it off', async () => {
     view.lockedOff = true;

@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const push = vi.fn();
 let pathname = '/';
 let admin = false;
+let helpUrl = '';
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string, params?: Record<string, unknown>) => (params ? `${key}:${Object.values(params).join(',')}` : key),
   useLocale: () => 'en',
@@ -17,7 +18,7 @@ vi.mock('@/components/notifications/notification-center', () => ({ NotificationB
 vi.mock('@/components/plugins/plugin-actions', () => ({ PluginActions: () => null }));
 vi.mock('@/components/search/search-box', () => ({ SearchBox: ({ trailing }: { trailing?: React.ReactNode }) => <div data-testid="search">{trailing}</div> }));
 vi.mock('@/hooks/use-all-inboxes-unread', () => ({ useAllInboxesUnread: () => 4 }));
-vi.mock('@/hooks/use-config', () => ({ useConfig: () => ({ appName: 'Kumi Mail', appLogoDarkUrl: '/dark.svg', appLogoLightUrl: '/light.svg' }) }));
+vi.mock('@/hooks/use-config', () => ({ useConfig: () => ({ appName: 'Kumi Mail', appLogoDarkUrl: '/dark.svg', appLogoLightUrl: '/light.svg', helpUrl }) }));
 vi.mock('@/hooks/use-stalwart-admin', () => ({ useStalwartAdmin: () => admin }));
 vi.mock('@/i18n/navigation', () => ({
   useRouter: () => ({ push }),
@@ -38,6 +39,7 @@ beforeEach(() => {
   push.mockClear();
   pathname = '/';
   admin = false;
+  helpUrl = '';
   act(() => {
     pages.resetPages();
     useUpdateStore.setState({ startPolling: vi.fn() } as never);
@@ -71,6 +73,18 @@ describe('KumiTopBar', () => {
     expect(screen.getByLabelText('settings').getAttribute('href')).toBe('/settings');
     expect(screen.getByText('bell')).toBeTruthy();
     expect(screen.getByText('account')).toBeTruthy();
+  });
+
+  it('has help right after the bell, in the reader\'s language and a new tab, only where it is set', () => {
+    const { unmount } = render(<KumiTopBar />);
+    expect(screen.queryByTestId('kumi-help')).toBeNull();
+    unmount();
+    helpUrl = 'https://m.example/help';
+    render(<KumiTopBar />);
+    const help = screen.getByRole('link', { name: 'Help (new_tab)' });
+    expect(help.getAttribute('href')).toBe('https://m.example/help?lang=en');
+    expect(help.getAttribute('target')).toBe('_blank');
+    expect(help.previousElementSibling?.textContent).toBe('bell');
   });
 
   it('has the rest of the rail in the menu: plugin pages, shortcuts, admin', () => {

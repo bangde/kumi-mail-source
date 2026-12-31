@@ -145,7 +145,7 @@ export function useEventAvailability(
 
 export function useEventSchedule(
   { event }: ReturnType<typeof editorProps>,
-  { t, tFind, locale, timeFormat, seed }: ReturnType<typeof useEventDisplay>,
+  { t, locale, timeFormat, seed }: ReturnType<typeof useEventDisplay>,
   { userIsOrganizer }: ReturnType<typeof useEventPermissions>,
   { allDay }: ReturnType<typeof useEventFields>,
   { attendees }: ReturnType<typeof useEventGuests>,
@@ -174,10 +174,11 @@ export function useEventSchedule(
       // An optional attendee's busy time doesn't block the slot: muted, not red.
       case "busy": return { text: period ? t("participants.availability.busy_at", { time: period }) : t("participants.availability.busy"), tone: p.optional ? "muted" : "busy" };
       case "tentative": return { text: period ? t("participants.availability.tentative_at", { time: period }) : t("participants.availability.tentative"), tone: p.optional ? "muted" : "tentative" };
-      case "not_looked_up": return { text: tFind("not_looked_up"), tone: "muted" };
+      // Kumi: true of every guest from elsewhere, and nothing the organizer can change.
+      case "not_looked_up": return null;
       default: return { text: t(`participants.availability.${entry.status}`), tone: "muted" };
     }
-  }, [availability, availabilityTime, t, tFind]);
+  }, [availability, availabilityTime, t]);
 
   // The people and their free time, under More options: for the organizer
   // of a timed event, on a server that answers free/busy.

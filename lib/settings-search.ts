@@ -26,6 +26,8 @@ export type SettingsSearchTab =
   | 'files_sync'
   | 'addons'
   | 'offline'
+  /** Kumi Mail: how to install it on a phone or a computer. */
+  | 'phone'
   | 'privacy'
   | 'backup'
   /** The desktop app's own page: tray, start at sign-in, windows, shortcuts. */
@@ -376,7 +378,6 @@ export const tabSearchEntries: Record<Tab, SettingsSearchEntry[]> = {
     { label: 'settings.security.api_keys.title', advanced: true },
     { label: 'settings.security.encryption.section_title', advanced: true },
     { label: 'settings.security.email_client.title' },
-    { label: 'settings.security.link_device.title' },
   ],
   sharing: [
     { label: 'delegates.title' },
@@ -441,6 +442,8 @@ export const tabSearchEntries: Record<Tab, SettingsSearchEntry[]> = {
     { label: 'settings.sidebar_apps.title' },
     { label: 'settings.sidebar_apps.keep_loaded', advanced: true },
   ],
+  // Kumi's own words are not in Bulwark's catalogue, so the page is found by its name and keywords.
+  phone: [],
   offline: [
     { label: 'offline.settings.title' },
     { label: 'offline.settings.keep_label', synonyms: [syn('offline'), syn3('offline_space')] },
@@ -548,6 +551,7 @@ export const tabKeywords: Record<Tab, string> = {
   files: 'attachments cloud drive storage upload',
   files_sync: 'sync synchronize folder drive explorer finder computer local disk letter',
   addons: 'apps webview iframe plugins extensions addons sidebar',
+  phone: 'phone mobile iphone ipad android app install home screen qr code scan computer desktop laptop windows mac macbook linux pc',
   offline: 'offline connection storage device sync outbox local kept',
   privacy: 'privacy security lock pin passkey windows hello touch id fingerprint certificates smart card tracking remote images content read receipts favicons pictures telemetry crash reports recent files recently opened',
   backup: 'export import backup sync mbox eml',

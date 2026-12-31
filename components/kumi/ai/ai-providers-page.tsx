@@ -12,13 +12,15 @@ import { SettingItem, SettingsSection, ToggleSwitch } from '@/components/setting
 import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/browser-navigation';
 import type { ProviderId } from '@/lib/kumi/assistant/catalog';
-import type { AiSettings } from '@/lib/kumi/assistant/settings';
+import type { Agreed, AiSettings } from '@/lib/kumi/assistant/settings';
 import { useAdminUnsavedChanges } from '@/stores/admin-unsaved-store';
 import { CheckUser, Companies } from './companies';
 import { Compare } from './compare';
 import { countryName } from './countries';
+import { CompanyCountries } from './country-picker';
 import { ProviderCard } from './provider-card';
-import type { AiView } from './types';
+import { NumberField } from './number-field';
+import { money, type AiView } from './types';
 
 /** One call to the page's route; a refusal becomes an Error with the server's sentence. */
 async function call<T>(method: 'GET' | 'PUT' | 'POST', body?: unknown): Promise<T> {
@@ -86,6 +88,13 @@ export function AiProvidersPage() {
     feedback({ type: 'success', text: key === null ? 'Key removed.' : 'Key saved.' });
     return true;
   };
+  /** A client's yes is noted at once too, in the page's edits as well. */
+  const onYes = async (client: string, agreed: Agreed | null) => {
+    const saved = await ask<AiView>({ action: 'client-yes', client, agreed });
+    const yes = saved.settings.companies.find((c) => c.client === client)?.agreed;
+    setView(saved);
+    setDraft((now) => now && { ...now, companies: now.companies.map(({ agreed: before, ...c }) => ({ ...c, ...(c.client === client ? yes && { agreed: yes } : before && { agreed: before }) })) });
+  };
   const move = (id: ProviderId, by: -1 | 1) => {
     const order = [...settings.order];
     const at = order.indexOf(id);
@@ -119,10 +128,32 @@ export function AiProvidersPage() {
             label="Janet, the AI helper, for users"
             description={view.lockedOff
               ? 'Locked off on the server for now, so no email goes to an AI. You can still test and compare here. (The lock is KUMI_ASSISTANT_AI in the server\'s settings.)'
-              : `Off means she reads nothing and her card says that she is not switched on; you can still test and compare here. Each user has ${view.userLimit} requests a day.`}
+              : `Off means she reads nothing and her card says that she is not switched on; you can still test and compare here.`}
           >
             <ToggleSwitch checked={settings.on && !view.lockedOff} disabled={view.lockedOff} onChange={(on) => change({ on })} />
           </SettingItem>
+          <SettingItem
+            label="Open to clients"
+            description="For the clients that Client setup sends here, each with its own plan. Switch it on only once the Privacy page names the AI provider and the notice to clients has run out. Each person still turns her on themselves."
+          >
+            <ToggleSwitch checked={settings.clientsOn} ariaLabel="Open to clients" onChange={(clientsOn) => change({ clientsOn })} />
+          </SettingItem>
+          <CompanyCountries legend="No Janet for clients registered in, run from or mostly owned from" name="clients without Janet" value={settings.closedCountries} onChange={(closedCountries) => change({ closedCountries })} />
+          <SettingItem label="Requests a day for each mailbox" description={`In a client's free months, and for everybody else. Never more than ${view.userLimit}, the most the server allows.`}>
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <label className="inline-flex items-center gap-2">Free months <NumberField label="Free months: requests a day" value={settings.limits.free} onChange={(free) => change({ limits: { ...settings.limits, free } })} /></label>
+              <label className="inline-flex items-center gap-2">Paying <NumberField label="Paying: requests a day" value={settings.limits.paid} onChange={(paid) => change({ limits: { ...settings.limits, paid } })} /></label>
+            </div>
+          </SettingItem>
+          <SettingItem
+            label="Monthly cap for all free clients together"
+            description={`US dollars, at list price. At the cap Janet stops for clients in their free months until the 1st (UTC); paying clients keep her. ${view.freeSpent === null ? 'The amount used this month can\'t be read, so she is stopped for them now.' : `Used this month: ${money(view.freeSpent)}.`}`}
+          >
+            <span className="inline-flex items-center gap-2 text-sm">$ <NumberField label="Monthly cap for free clients in US dollars" value={settings.freeBudget} onChange={(freeBudget) => change({ freeBudget })} /></span>
+          </SettingItem>
+          {settings.clientsOn && settings.providers['gemini-cloud'].inUse && !view.keys['gemini-cloud'].account && (
+            <ConfigNote tone="warning">Clients can&apos;t use Gemini on Google Cloud yet: it needs Google&apos;s server sign-in, not an API key. Choose the key file under Gemini on Google Cloud below.</ConfigNote>
+          )}
           {view.noThirdParty && <ConfigNote tone="warning">This server is set to contact no outside services, so only a local model on your own network works.</ConfigNote>}
           {view.readOnly && <ConfigNote tone="warning">The server&apos;s settings are read-only, so nothing can be saved here.</ConfigNote>}
         </SettingsSection>
@@ -165,7 +196,7 @@ export function AiProvidersPage() {
           title={nav.section('ai-providers', 'companies')}
           description="Which providers each company may use. The first company that names a mailbox counts. A provider whose rules leave out one of the company's countries is skipped, even when it is ticked."
         >
-          <Companies settings={settings} onChange={change} />
+          <Companies settings={settings} onChange={change} onYes={onYes} readOnly={view.readOnly} />
         </SettingsSection>
 
         <SettingsSection id="location" title={nav.section('ai-providers', 'location')}>

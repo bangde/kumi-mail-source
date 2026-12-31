@@ -22,6 +22,7 @@ import { Loader2, Lock } from "@/components/icons";
 import { MvTopBar } from "@/components/layout/mv-top-bar";
 import { KumiTopBar } from "@/components/kumi/kumi-top-bar";
 import { useKumiShell } from "@/components/kumi/use-kumi-shell";
+import { useFilesStorage } from "@/components/kumi/use-files-storage";
 import { FilesSkeleton, FilesSkeletonBody } from "@/components/boot-skeleton/files-skeleton";
 import { useFilesPage } from "./use-files-page";
 import type { FilesAppProps } from "./use-files-shell";
@@ -30,6 +31,7 @@ export function FilesApp(props: FilesAppProps = {}) {
   const page = useFilesPage(props);
   const { addRecentFile, ask, cancelUpload, clearSelection, closeAppsModal, closeInlineApp, copyResources, currentPath, cutResources, documents, error, favorites, filesEnabled, getFileContent, getImageUrl, handleInlineApp, handleManageApps, infoFile, inlineApp, isAuthenticated, isEmbedded, isLoading, isMobile, isOfficeEditable, logout, migrationProgress, mvShell, previewFile, previewImage, quota, recentFiles, refresh, removeRecentFile, resources, selectedResources, setInfoFile, setListedNames, setPreviewFile, setPreviewImage, setSelection, showAppsModal, skeleton, supportsFiles, t, tShell, tSidebar, toggleFavorite, toggleSelect, uploadProgress, wopiStatus, shareResource } = page.shell;
   const kumiShell = useKumiShell(isEmbedded);
+  const storage = useFilesStorage(page.shell.client, isEmbedded);
   const { refreshIndicator, storeClient } = page.links;
   const { conflictQuestion, handleCreateFolder, handleNavigate, handleUploadFiles, handleUploadFolder } = page.uploads;
   const { canOpenInApp, handleBatchDelete, handleBatchDownload, handleCreateFile, handleDelete, handleDownload, handleDownloadToFolder, handleDownloadZip, handleDuplicate, handleEmptyTrash, handleMoveNode, handleMoveTo, handleOpenInApp, handlePaste, handlePreviewFile, handlePreviewImage, handleRename, handleRestore, handleShowFileInfo, ownClipboard, pasteBlocked } = page.actions;
@@ -181,6 +183,7 @@ export function FilesApp(props: FilesAppProps = {}) {
                   client={storeClient}
                   ownAccountId={filesAccountId}
                   sharingEnabled={sharingEnabled}
+                  storage={storage}
                   onShare={shareResource}
                   onShowFileInfo={handleShowFileInfo}
                   canOpenInApp={canOpenInApp}

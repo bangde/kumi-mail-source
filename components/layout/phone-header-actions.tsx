@@ -2,9 +2,10 @@
 
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { MoreVertical, Terminal, Bell } from "@/components/icons";
+import { MoreVertical, Terminal, Bell, HelpCircle } from "@/components/icons";
 import { IconButton } from "@/components/ui/icon-button";
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu";
+import { useKumiLinks } from "@/components/kumi/strings";
 import { AccountSwitcher } from "@/components/layout/account-switcher";
 import { PluginMenuSection } from "@/components/plugins/plugin-actions";
 import { AppSidePanelPhoneButton } from "@/components/plugins/app-side-panel";
@@ -41,6 +42,7 @@ export function PhoneHeaderMenu({ menuItems }: PhoneHeaderMenuProps) {
   const tPalette = useTranslations("command_palette");
   const tNotifications = useTranslations("notification_center");
   const unread = useUnreadNotificationCount();
+  const help = useKumiLinks().find((link) => link.id === "help");
   const [showNotifications, setShowNotifications] = useState(false);
   const menu = useContextMenu<null>();
   const open = menu.contextMenu.isOpen;
@@ -77,6 +79,14 @@ export function PhoneHeaderMenu({ menuItems }: PhoneHeaderMenuProps) {
             badge={unread > 0 ? formatBadgeCount(unread) : undefined}
             onClick={() => { close(); setShowNotifications(true); }}
           />
+          {/* Kumi Mail: the help icon beside the desktop bell. */}
+          {help && (
+            <ContextMenuItem
+              icon={HelpCircle}
+              label={help.label}
+              onClick={() => { close(); window.open(help.href, "_blank", "noopener,noreferrer"); }}
+            />
+          )}
           <ContextMenuItem
             icon={Terminal}
             label={tPalette("title")}

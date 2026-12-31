@@ -158,6 +158,8 @@ html[lang="th"] [data-kumi-row] [data-folder-nav] [data-section-name] > [title] 
 html[lang="hi"] body :is(h1, h2, [role="heading"], .kumi-list-name, .kumi-list-count, [data-section-name] > [title], [class*="tracking-"]) { letter-spacing: 0 !important; }
 
 .kumi-storage { padding: 12px 16px 2px; font-size: 12px; color: var(--color-muted-foreground); }
+/* In Files it stands on the edge of the card. */
+[data-side-pane] > .kumi-storage { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 .kumi-storage > div { height: 6px; margin-top: 6px; border-radius: 3px; background: #E4E4EA; overflow: hidden; }
 .dark .kumi-storage > div { background: #334155; }
 .kumi-storage > div > div { height: 100%; border-radius: 3px; background: #EF5D4F; }

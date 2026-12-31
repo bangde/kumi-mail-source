@@ -494,46 +494,13 @@ describe('LinkDeviceSection status polling', () => {
   });
 });
 
-describe('AccountSecuritySettings link-device visibility', () => {
-  beforeEach(() => {
+// Kumi: the section signs in Bulwark's phone app, which our clients don't have.
+describe('AccountSecuritySettings without the linker', () => {
+  it.each([true, false])('names no Bulwark app (Stalwart account management: %s)', (isStalwart) => {
     useAuthStore.setState({ isAuthenticated: false, authMode: 'basic', client: null });
-  });
-
-  it('shows the linker to password accounts on servers without account management', () => {
-    useAccountSecurityStore.setState({ isStalwart: false, isProbing: false });
-    render(<AccountSecuritySettings />);
-    expect(screen.getByText('link_device.title')).toBeInTheDocument();
-    expect(screen.getByText('not_available')).toBeInTheDocument();
-  });
-
-  it('shows the linker and the mail client setup to password accounts on Stalwart', () => {
-    // The client setup used to be OAuth-only; password users ask for it just as often.
-    useAccountSecurityStore.setState({ isStalwart: true, isProbing: false });
-    render(<AccountSecuritySettings />);
-    expect(screen.getByText('link_device.title')).toBeInTheDocument();
-    expect(screen.getByText('email_client.title')).toBeInTheDocument();
-    expect(screen.getByText('password.title')).toBeInTheDocument();
-  });
-
-  it('mounts the linker only once the server probe has a verdict', () => {
-    // A layout guessed before the verdict remounted the linker afterwards and
-    // threw away a QR that was already showing.
-    useAuthStore.setState({ isAuthenticated: true, authMode: 'oauth', client: null });
-    useAccountSecurityStore.setState({ isStalwart: null, isProbing: false });
-    const { rerender } = render(<AccountSecuritySettings />);
-    expect(screen.queryByText('link_device.title')).toBeNull();
-    expect(screen.getByText('detecting')).toBeInTheDocument();
-
-    act(() => useAccountSecurityStore.setState({ isStalwart: false }));
-    rerender(<AccountSecuritySettings />);
-    expect(screen.getByText('link_device.title')).toBeInTheDocument();
-  });
-
-  it('hides the linker in Bulwark Lite', () => {
-    mocks.lite.value = true;
-    useAccountSecurityStore.setState({ isStalwart: false, isProbing: false });
+    useAccountSecurityStore.setState({ isStalwart, isProbing: false });
     render(<AccountSecuritySettings />);
     expect(screen.queryByText('link_device.title')).toBeNull();
-    expect(screen.getByText('not_available')).toBeInTheDocument();
+    expect(screen.getByText(isStalwart ? 'email_client.title' : 'not_available')).toBeInTheDocument();
   });
 });

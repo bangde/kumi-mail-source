@@ -45,6 +45,7 @@ import { TOUCH_HIT_AREA } from '@/components/ui/button';
 import { TermInfo } from '@/components/ui/term';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useConfig } from '@/hooks/use-config';
+import { onDavHost } from '@/lib/mail-client-config';
 
 export function CalendarColorPicker({
   value,
@@ -344,7 +345,7 @@ export function CalendarManagementSettings() {
   // No right-click on a touch screen, so the hint about it goes there.
   const touch = useMediaQuery('(pointer: coarse)');
   // The demo has no server to import into or subscribe from, as in Calendar.
-  const { demoMode } = useConfig();
+  const { demoMode, davPublicUrl } = useConfig();
 
   // Principal ids belong to one server: only calendars of the account
   // `client` talks to get their recipients named.
@@ -654,7 +655,8 @@ export function CalendarManagementSettings() {
     const calendar = calendars.find((entry) => entry.id === calendarId);
     if (!calendar) return null;
     const accountKey = calendar.isShared ? (calendar.accountId || calendar.accountName || calendar.id) : username;
-    return discoveredCalDavUrls[accountKey] || wellKnownCalDavUrl;
+    const url = discoveredCalDavUrls[accountKey] || wellKnownCalDavUrl;
+    return url && onDavHost(url, davPublicUrl);
   };
 
   // The CalDAV address is the account's, the same for each of its

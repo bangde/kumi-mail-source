@@ -61,7 +61,7 @@ export interface AiProvider {
   detectMeeting(request: MeetingRequest, options?: AiCallOptions): Promise<MeetingProposal | null>;
 }
 
-export type AiErrorCode = 'declined' | 'too_long' | 'busy' | 'sign_in' | 'provider_limit' | 'failed';
+export type AiErrorCode = 'declined' | 'too_long' | 'busy' | 'sign_in' | 'provider_limit' | 'free_budget' | 'failed';
 
 export class AiError extends Error {
   /** What the provider itself said, for the admin only: never logged, never sent to a user. */

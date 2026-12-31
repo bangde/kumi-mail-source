@@ -19,8 +19,9 @@ vi.mock('next-intl', () => {
   return { useTranslations: () => t, useLocale: () => 'en', useFormatter: () => ({ dateTime: String }) };
 });
 
+const settings = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock('@/hooks/use-config', () => ({
-  useConfig: () => ({ oauthEnabled: false }),
+  useConfig: () => ({ oauthEnabled: false, ...settings.value }),
 }));
 
 vi.mock('@/stores/toast-store', () => ({
@@ -94,6 +95,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  settings.value = {};
   vi.unstubAllGlobals();
   useSettingsStore.getState().resetToDefaults();
 });
@@ -116,6 +118,19 @@ describe('Use your mail in other apps', () => {
     expect(screen.getByText(`port_security:${JSON.stringify({ port: 587, security: 'security_starttls' })}`)).toBeInTheDocument();
     expect(screen.getAllByTestId('mail-apps-row')).toHaveLength(5);
     expect(screen.queryByTestId('mail-apps-not-found')).toBeNull();
+  });
+
+  it('shows the addresses from the settings without asking the server (Kumi)', async () => {
+    settings.value = { mailClientHost: 'mx1.example.com', davPublicUrl: 'https://dav.example.com' };
+    fetchMock.mockResolvedValue(new Response('not here', { status: 404 }));
+    signIn();
+    render(<AccountSecuritySettings />);
+
+    await waitFor(() => expect(screen.getAllByDisplayValue('mx1.example.com')).toHaveLength(2));
+    expect(screen.getByDisplayValue('https://dav.example.com/.well-known/caldav')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('https://dav.example.com/.well-known/carddav')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('me@example.com')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/autoconfig/'))).toEqual([]);
   });
 
   it('shows the user name and says so when the server names nothing', async () => {

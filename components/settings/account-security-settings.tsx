@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { IS_DESKTOP_BUILD } from '@/lib/desktop/flag';
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
 import { useFormatter, useTranslations } from 'next-intl';
 import QRCode from 'qrcode';
@@ -27,7 +26,6 @@ import { TermInfo } from '@/components/ui/term';
 import { IconButton } from '@/components/ui/icon-button';
 import { MailAppsSetup } from './mail-apps-setup';
 import { MaskedAddressesSection } from './masked-addresses-section';
-import { LinkDeviceSection } from './link-device-section';
 import { SectionLoading, SectionTitle, useLabelIds } from './security-section-parts';
 
 function PasswordChangeSection() {
@@ -942,12 +940,7 @@ export function AccountSecuritySettings() {
   }
 
   if (isStalwart === false) {
-    // Even when Stalwart account-management isn't exposed (common for OAuth
-    // sessions, whose tokens may lack the management capability), linking
-    // the mobile app still works for every sign-in method: it runs through
-    // this webmail's own /api/auth/pair routes, not `urn:stalwart:jmap`. So
-    // show the linker above the "not available" note (except in Lite, which
-    // has no server routes).
+    // Kumi: Bulwark links its phone app here; we have none.
     // Use t.raw (not t) because the message is hand-injected HTML; passing it
     // through t() makes next-intl try to parse the <a> tag and throw
     // INVALID_TAG.
@@ -955,12 +948,6 @@ export function AccountSecuritySettings() {
       <SettingsSection id="devices" title={t('title')} description={t('description')}>
         {!IS_LITE ? (
           <div className="space-y-6">
-            {!IS_DESKTOP_BUILD && (
-              <>
-                <LinkDeviceSection />
-                <div className="border-t border-border" />
-              </>
-            )}
             {canTurnTwoStepOff && <TotpSection turnOffOnly />}
             <div className="text-sm text-muted-foreground" dangerouslySetInnerHTML={{ __html: sanitizeI18nHtml(t.raw('not_available')) }} />
           </div>
@@ -992,20 +979,14 @@ export function AccountSecuritySettings() {
         </SettingsSection>
       )}
 
-      {/* Other apps and devices: the phone app first, since it is the most
-          asked for, then a mail client, then the credentials those need. */}
+      {/* Other apps and devices: a mail client, then the credentials it needs.
+          Kumi: no LinkDeviceSection, it signs in Bulwark's phone app; ours is under "Get the app". */}
       <SettingsSection
         id="devices"
         title={withoutPassword ? t('title') : t('sections.devices')}
         description={withoutPassword ? t('description') : t('sections.devices_description')}
       >
         <div className="space-y-6">
-          {!IS_LITE && !IS_DESKTOP_BUILD && (
-            <>
-              <LinkDeviceSection />
-              <div className="border-t border-border" />
-            </>
-          )}
           <MailAppsSetup />
           <div className="border-t border-border" />
           <AppPasswordsSection />

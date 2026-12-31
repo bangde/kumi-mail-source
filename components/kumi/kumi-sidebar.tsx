@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { PanelLeftClose, PanelLeftOpen, PenSquare } from "@/components/icons";
 import { IconButton } from "@/components/ui/icon-button";
 import { formatFileSize } from "@/lib/file-size";
-import { quotaLevel } from "@/lib/quota";
+import { quotaLevel, type StorageQuota } from "@/lib/quota";
 import { useEmailStore } from "@/stores/email-store";
 import { useKumiShellT } from "./strings";
 
@@ -34,10 +34,12 @@ export function KumiSidebarHead({ collapsed, drawer, onCompose, onToggle }: {
   );
 }
 
-export function KumiStorage() {
+/** Storage used: in Mail the store's figure, in Files the one given. */
+export function KumiStorage({ quota: given }: { quota?: StorageQuota | null }) {
   const t = useTranslations("sidebar");
   const k = useKumiShellT();
-  const quota = useEmailStore((s) => s.quota);
+  const mailQuota = useEmailStore((s) => s.quota);
+  const quota = given ?? mailQuota;
   if (!quota || quota.total <= 0) return null;
   const percent = Math.min(100, (quota.used / quota.total) * 100);
   const text = k("storage", { used: formatFileSize(quota.used), total: formatFileSize(quota.total) });

@@ -64,6 +64,10 @@ export interface ConfigData {
   helpUrl: string;
   /** Kumi: the Program Policies page; '' hides the link. */
   programPoliciesUrl: string;
+  /** Kumi: where calendar and contacts apps connect, if not at the webmail's host; '' uses the server's own address. */
+  davPublicUrl: string;
+  /** Kumi: IMAP and SMTP host for other mail apps; '' asks the server's autoconfig. */
+  mailClientHost: string;
   easyReadUrl: string;
   signLanguageUrl: string;
   /** The mail server's own account page (2FA, app passwords) and its link text (#1570); '' hides it. */
@@ -246,6 +250,8 @@ function configState(data: ConfigData): AppConfig {
       accessibilityFeedbackUrl: data.accessibilityFeedbackUrl,
       helpUrl: data.helpUrl,
       programPoliciesUrl: data.programPoliciesUrl ?? '',
+      davPublicUrl: data.davPublicUrl ?? '',
+      mailClientHost: data.mailClientHost ?? '',
       easyReadUrl: data.easyReadUrl,
       signLanguageUrl: data.signLanguageUrl,
       accountManagementUrl: data.accountManagementUrl,
@@ -319,6 +325,8 @@ export function useConfig(): AppConfig {
     accessibilityFeedbackUrl: configCache?.accessibilityFeedbackUrl || '',
     helpUrl: configCache?.helpUrl || '',
     programPoliciesUrl: configCache?.programPoliciesUrl || '',
+    davPublicUrl: configCache?.davPublicUrl || '',
+    mailClientHost: configCache?.mailClientHost || '',
     easyReadUrl: configCache?.easyReadUrl || '',
     signLanguageUrl: configCache?.signLanguageUrl || '',
     accountManagementUrl: configCache?.accountManagementUrl || '',

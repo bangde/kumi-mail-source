@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { Input } from '@/components/ui/input';
+import { PhoneNumberInput } from '@/components/contacts/phone-number-input';
 import { SettingsSection, SettingItem } from './settings-section';
 import { DEFAULT_ORGANISATION_POLICY, SIGNATURE_FIELDS, type SignatureField } from '@/lib/admin/organisation-policy';
 import { effectiveSignatureIdentity, signatureFieldsToAsk, signatureFieldsUsed } from '@/lib/org-signature';
@@ -74,15 +75,27 @@ export function SignatureDetailsSection() {
     <SettingsSection id="signature-details" title={t('title')} description={t('description')}>
       {fields.map((field) => (
         <SettingItem key={field} label={t(`fields.${field}`)}>
-          <Input
-            {...INPUT_PROPS[field]}
-            aria-label={t(`fields.${field}`)}
-            data-testid={`signature-detail-${field}`}
-            className="w-full sm:w-64"
-            maxLength={200}
-            value={details[field] ?? ''}
-            onChange={(e) => updateSetting('signatureDetails', { ...details, [field]: e.target.value })}
-          />
+          {field === 'phone' || field === 'mobile' ? (
+            <PhoneNumberInput
+              aria-label={t(`fields.${field}`)}
+              data-testid={`signature-detail-${field}`}
+              className="w-full sm:w-64"
+              autoComplete="tel"
+              maxLength={180}
+              value={details[field] ?? ''}
+              onChange={(number) => updateSetting('signatureDetails', { ...details, [field]: number })}
+            />
+          ) : (
+            <Input
+              {...INPUT_PROPS[field]}
+              aria-label={t(`fields.${field}`)}
+              data-testid={`signature-detail-${field}`}
+              className="w-full sm:w-64"
+              maxLength={200}
+              value={details[field] ?? ''}
+              onChange={(e) => updateSetting('signatureDetails', { ...details, [field]: e.target.value })}
+            />
+          )}
         </SettingItem>
       ))}
       {preview && (

@@ -129,3 +129,24 @@ export async function fetchMailClientConfig(
     return null;
   }
 }
+
+/**
+ * Kumi: the addresses from the settings DAV_PUBLIC_URL and MAIL_CLIENT_HOST,
+ * for a webmail host that serves no autoconfig. Null without a host.
+ */
+export function configuredMailClient(host: string | undefined, davPublicUrl: string | undefined): MailClientConfig | null {
+  if (!host) return null;
+  return {
+    imap: { hostname: host, port: 993, security: 'ssl' },
+    smtp: { hostname: host, port: 465, security: 'ssl' },
+    caldav: davPublicUrl ? onDavHost('/.well-known/caldav', davPublicUrl) : undefined,
+    carddav: davPublicUrl ? onDavHost('/.well-known/carddav', davPublicUrl) : undefined,
+  };
+}
+
+/** Kumi: a CalDAV address moved to DAV_PUBLIC_URL, where one is set. */
+export function onDavHost(url: string, davPublicUrl: string | undefined): string {
+  if (!davPublicUrl) return url;
+  const path = /\/(?:dav|\.well-known)\/.*$/.exec(url)?.[0];
+  return path ? `${davPublicUrl.replace(/\/+$/, '')}${path}` : url;
+}

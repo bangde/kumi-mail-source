@@ -8,7 +8,7 @@ export const SETTINGS_TAB_IDS: readonly SettingsSearchTab[] = [
   'account', 'general', 'notifications', 'appearance', 'accessibility',
   'message_list', 'reading', 'composing', 'vacation', 'filters', 'organize',
   'security', 'sharing', 'recovery', 'calendar', 'contacts', 'files',
-  'files_sync', 'addons', 'offline', 'privacy', 'backup', 'desktop',
+  'files_sync', 'addons', 'offline', 'phone', 'privacy', 'backup', 'desktop',
   'troubleshooting', 'about',
 ];
 

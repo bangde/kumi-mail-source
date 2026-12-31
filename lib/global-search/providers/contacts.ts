@@ -5,6 +5,7 @@ import type { AddressBook, ContactCard } from '@/lib/jmap/types';
 import { useAuthStore } from '@/stores/auth-store';
 import { getContactDisplayName, getContactPrimaryEmail, useContactStore } from '@/stores/contact-store';
 import { buildCrossAccountIdPrefix } from '@/lib/cross-account-ids';
+import { phoneMatches } from '@/lib/contacts/phone-search';
 
 function contactFields(contact: ContactCard): string[] {
   const fields: string[] = [getContactDisplayName(contact)];
@@ -76,7 +77,8 @@ export const contactsProvider: SearchProvider = {
       if (!localAccountId) continue;
       const account = byId.get(localAccountId);
       if (!account) continue;
-      if (!matchesTerms(parsed.terms, contactFields(contact))) continue;
+      if (!matchesTerms(parsed.terms, contactFields(contact))
+        && !Object.values(contact.phones ?? {}).some((phone) => phoneMatches(parsed.text, phone?.number))) continue;
       hits.push(toHit(contact, account, contact.id, 'local', addressBooks));
       if (hits.length >= limit) break;
     }

@@ -6,11 +6,12 @@ import { getClientIP, requireAdminAuth } from '@/lib/admin/session';
 import { isNoThirdPartyTrafficOn } from '@/lib/admin/third-party-mode';
 import { readJsonBody } from '@/lib/api/json-body';
 import { PROVIDER_IDS, isProviderId, listPrice, type ProviderId } from '@/lib/kumi/assistant/catalog';
-import { aiLockedOff, dailyLimit } from '@/lib/kumi/assistant/config';
+import { aiLockedOff, dailyLimit, planOf } from '@/lib/kumi/assistant/config';
+import { freeSpent } from '@/lib/kumi/assistant/free-budget';
 import { AiError, DRAFT_TONES, type AiUsage, type AssistantThread, type DraftTone } from '@/lib/kumi/assistant/provider';
 import { askOne, isSetUp, keyState, listModels, providersFor, refusal, refusedHere, requestCountry, ruleFor, type Place, type Settings } from '@/lib/kumi/assistant/router';
 import { SAMPLES } from '@/lib/kumi/assistant/samples';
-import { SettingsError, deleteKey, parseSettings, readSettings, saveKey, saveSettings } from '@/lib/kumi/assistant/settings';
+import { SettingsError, deleteKey, parseSettings, readAgreed, readSettings, saveAgreed, saveKey, saveSettings } from '@/lib/kumi/assistant/settings';
 import { readUsage } from '@/lib/kumi/assistant/usage';
 import { logger } from '@/lib/logger';
 
@@ -37,9 +38,10 @@ async function view(settings: Settings, place: Place) {
     settings: plain,
     keys: Object.fromEntries(PROVIDER_IDS.map((id) => {
       const state = keyState(settings, id);
-      return [id, { state, ready: isSetUp(settings, id), ...(state === 'saved' ? { hint: keys[id]?.hint, savedAt: keys[id]?.savedAt } : {}) }];
+      return [id, { state, ready: isSetUp(settings, id), ...(state === 'saved' ? { hint: keys[id]?.hint, savedAt: keys[id]?.savedAt, account: keys[id]?.account } : {}) }];
     })),
     usage: await readUsage(),
+    freeSpent: await freeSpent().catch(() => null),
     lockedOff: aiLockedOff(),
     noThirdParty: place.noThirdParty,
     readOnly: isConfigReadOnly(),
@@ -77,6 +79,7 @@ export async function PUT(request: NextRequest) {
       order: settings.order.filter((id) => settings.providers[id].inUse),
       companies: settings.companies.length,
       checkLocation: settings.checkLocation,
+      clientsOn: settings.clientsOn,
     }, getClientIP(request));
     return reply(await view(saved, await placeOf(request)));
   } catch (error) {
@@ -99,10 +102,19 @@ export async function POST(request: NextRequest) {
       const where = { ...place, country };
       return reply({
         company: ruleFor(settings, user).name,
+        ...planOf(settings, user),
         on: settings.on && !aiLockedOff(),
         order: providersFor(settings, user, where),
         refused: Object.fromEntries(settings.order.map((id) => [id, refusal(settings, id, user, where)]).filter(([, why]) => why)),
       });
+    }
+
+    if (body.action === 'client-yes' && typeof body.client === 'string') {
+      const agreed = body.agreed === null ? null : readAgreed(body.agreed);
+      if (!agreed && body.agreed !== null) return reply({ error: 'Enter who said yes, and on which day.' }, 400);
+      const saved = await saveAgreed(body.client, agreed);
+      await auditLog('kumi-ai.client', { client: body.client, agreed }, getClientIP(request));
+      return reply(await view(saved, place));
     }
 
     const id = body.provider;

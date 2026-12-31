@@ -7,7 +7,8 @@
   },
   "settings": {
     "tabs": {
-      "files": "Drive"
+      "files": "Drive",
+      "phone": "Get the app"
     }
   },
   "global_search": {
@@ -25,7 +26,8 @@
     "logs": {
       "action_kumi_ai_settings": "AI providers changed",
       "action_kumi_ai_key_saved": "AI provider key saved",
-      "action_kumi_ai_key_removed": "AI provider key removed"
+      "action_kumi_ai_key_removed": "AI provider key removed",
+      "action_kumi_ai_client": "Janet for a client changed"
     },
     "nav": {
       "labels": {
@@ -88,5 +90,55 @@
   },
   "kumi_drag": {
     "how": "To pick up an item, press the space bar. While dragging, use the arrow keys to move it. Press space again to drop it in its new place, or press escape to cancel."
+  },
+  "pwa_install": {
+    "title": "Install the {appName} App"
+  },
+  "kumi_phone": {
+    "title": "Get the Kumi Mail App",
+    "intro": "Free, and nothing to download from a store. It opens like any other app, on your computer and on your phone.",
+    "computer": "On this computer",
+    "computer_intro": "For Windows, Mac and Linux. It gets its own window and its own icon.",
+    "computer_done": "The Kumi Mail App is already on this computer.",
+    "chrome_menu": "Click the menu <menu></menu> at the top right.",
+    "chrome_install": "Choose <b>Cast, save, and share</b>, then <install>Install Kumi Mail</install> or <b>Install page as app</b>, and confirm.",
+    "edge_menu": "Click <more>Settings and more</more> at the top right.",
+    "edge_install": "Choose <b>More tools</b>, then <b>Apps</b>, then <install>Install Kumi Mail</install> or <b>Install this site as an app</b>, and confirm.",
+    "safari_menu": "In the menu bar at the top of the screen, choose <b>File</b>, then <b>Add to Dock</b>.",
+    "safari_add": "Click <b>Add</b>. This needs macOS Sonoma or newer.",
+    "other_browser": "Open <b>{address}</b> in Chrome or Edge, or in Safari on a Mac. The steps are there.",
+    "scan": "Scan this with your phone’s camera",
+    "scan_next": "Tap the link that appears, then follow the steps for your phone below.",
+    "no_camera": "No camera? Type <b>{address}</b> in your phone’s browser.",
+    "qr_alt": "QR code that opens {address}",
+    "iphone": "iPhone and iPad",
+    "android": "Android",
+    "iphone_open": "Open the link in <b>Safari</b>.",
+    "iphone_share": "Tap <share>Share</share>. If you don’t see it, tap <more>More</more> first.",
+    "iphone_add": "Choose <add>Add to Home Screen</add>, then tap <b>Add</b>.",
+    "android_open": "Open the link in <b>Chrome</b>.",
+    "android_menu": "Tap the menu <menu></menu> at the top right.",
+    "android_add": "Tap <install>Install app</install> or <b>Add to Home screen</b>, and confirm.",
+    "sign_in": "Open Kumi Mail from your home screen and sign in.",
+    "safe": "For your safety, the QR code only opens Kumi Mail. You still sign in with your own password.",
+    "page_title": "Install the Kumi Mail App",
+    "page_intro": "It takes less than a minute.",
+    "in_app": "Did the link open inside another app, such as LINE? Open it in Safari or Chrome first.",
+    "install": "Install the Kumi Mail App",
+    "i_use_android": "I use Android",
+    "i_use_iphone": "I use an iPhone",
+    "open": "Not now, open Kumi Mail"
+  },
+  "find_time": {
+    "directory_off": "Kumi Mail can’t look up people on this server, so their busy times aren’t shown.",
+    "unknown_note": "Kumi Mail only sees busy times in calendars shared with you. For these people it can’t tell free from not shared.",
+    "unavailable": "Free/busy isn’t available on this server, so Kumi Mail can’t suggest times."
+  },
+  "kumi_country_code": {
+    "country_code": "Country code",
+    "code": "Code",
+    "none": "No country code",
+    "search": "Search country or code",
+    "no_match": "No country found"
   }
 }

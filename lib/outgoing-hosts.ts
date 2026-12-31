@@ -27,6 +27,7 @@ export const BUILT_IN_HOSTNAMES: readonly string[] = [
   'redirector.gvt1.com',
   'api.openai.com',
   'generativelanguage.googleapis.com',
+  'oauth2.googleapis.com',
   'aiplatform.googleapis.com',
   'api.x.ai',
   'api.deepseek.com',

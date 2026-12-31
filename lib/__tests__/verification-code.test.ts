@@ -36,6 +36,14 @@ describe('findVerificationCode', () => {
     expect(findVerificationCode('', 'Your code: 123-456')).toBe('123456');
   });
 
+  it("leaves out the PIN of a meeting's phone number", () => {
+    expect(findVerificationCode('Invitation: Team call', 'Join with Google Meet https://meet.google.com/abc-defg-hij Join by phone (US) +1 234-567-8900 PIN: 768348105')).toBeNull();
+    expect(findVerificationCode('Einladung', 'Per Telefon teilnehmen\n(TH) +66 2 844 9999\nPIN: 768348105#\nWeitere Telefonnummern')).toBeNull();
+    // A PIN to sign in with stays one.
+    expect(findVerificationCode('', 'PIN: 768348')).toBe('768348');
+    expect(findVerificationCode('', 'We sent this to +66 2 844 9999. Your PIN: 768348')).toBe('768348');
+  });
+
   it('keeps the hyphen of a lettered code', () => {
     expect(findVerificationCode('Slack confirmation code: 6ZA-BRE', '')).toBe('6ZA-BRE');
   });

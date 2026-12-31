@@ -1,4 +1,5 @@
 import type { AnniversaryDate, ContactAddress, ContactCard } from "@/lib/jmap/types";
+import { phoneMatches } from "@/lib/contacts/phone-search";
 import { getContactDisplayName, getContactSortName, hasContactPhoto } from "@/stores/contact-store";
 
 export type TriState = boolean | null;
@@ -106,7 +107,7 @@ export function filterContacts(contacts: ContactCard[], searchQuery: string, fil
     const name = getContactDisplayName(c).toLowerCase();
     if (name.includes(lower)) return true;
     if (emails.some((e) => e.address?.toLowerCase().includes(lower))) return true;
-    if (phones.some((p) => p.number?.toLowerCase().includes(lower))) return true;
+    if (phones.some((p) => p.number?.toLowerCase().includes(lower) || phoneMatches(lower, p.number))) return true;
     if (orgs.some((o) => o.name?.toLowerCase().includes(lower))) return true;
     if (orgs.some((o) => o.units?.some((u) => u.name?.toLowerCase().includes(lower)))) return true;
     if (titles.some((ti) => ti.name?.toLowerCase().includes(lower))) return true;

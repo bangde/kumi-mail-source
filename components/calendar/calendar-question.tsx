@@ -142,11 +142,12 @@ function ChoiceQuestion({ title, children, choices, destructive = false, onAnswe
   );
 }
 
-/** How many people other than the user are told when `event` is deleted: none unless the user organizes it. */
+/** How many people other than the user are told when `event` is deleted: none unless the user organizes it,
+ *  and not those who declined, whom Stalwart sends no cancellation. */
 export function cancellationsSent(event: CalendarEvent, userEmails: string[], sendScheduling: boolean | undefined): number {
   if (!sendScheduling || !userOrganizes(event, userEmails)) return 0;
   const mine = new Set(userEmails.map((email) => email.trim().toLowerCase()));
-  return getParticipantList(event).filter((p) => !p.isOrganizer && !mine.has(p.email.trim().toLowerCase())).length;
+  return getParticipantList(event).filter((p) => !p.isOrganizer && p.status !== "declined" && !mine.has(p.email.trim().toLowerCase())).length;
 }
 
 /**

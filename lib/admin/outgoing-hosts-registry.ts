@@ -180,6 +180,15 @@ export const OUTGOING_HOSTS: readonly OutgoingHost[] = [
     inMode: 'Never contacted; only a local model on the own network still answers.',
   },
   {
+    id: 'kumi-ai-google-sign-in',
+    host: 'oauth2.googleapis.com',
+    files: ['lib/kumi/assistant/google-sign-in.ts'],
+    side: 'server',
+    usedBy: 'Janet (Kumi Assistant): the server\'s own sign-in to Google Cloud, with the key file an admin saved. No email goes there.',
+    off: 'Server > AI providers: switch Gemini on Google Cloud off or remove its key.',
+    inMode: 'Never contacted; only a local model on the own network still answers.',
+  },
+  {
     id: 'kumi-ai-grok',
     host: 'api.x.ai',
     files: ['lib/kumi/assistant/router.ts'],
@@ -217,6 +226,7 @@ export const OUTGOING_HOSTS: readonly OutgoingHost[] = [
  */
 export const NON_REQUEST_HOSTS: readonly { host: string; files: readonly string[]; why: string }[] = [
   { host: 'schemas.microsoft.com', why: 'XML namespace of the ADMX templates', files: ['lib/desktop/policy-templates.ts'] },
+  { host: 'www.googleapis.com', why: 'the name of the permission Kumi Mail asks Google Cloud for', files: ['lib/kumi/assistant/google-sign-in.ts'] },
   { host: 'www.apple.com', why: 'DTD named in the sample .mobileconfig', files: ['lib/desktop/policy-templates.ts'] },
   { host: 'bulwarkmail.org', why: 'docs links, comments and the contact URL in User-Agent headers', files: ['app/(main)/admin/_pages/telemetry.tsx', 'app/api/fetch-ical/route.ts', 'components/admin/org/sections/recovery-section.tsx', 'components/admin/org/sections/company-calendars-section.tsx', 'components/admin/org/sections/free-busy-section.tsx', 'components/admin/org/sections/labels-section.tsx', 'components/admin/org/sections/out-of-office-calendar-section.tsx', 'components/admin/org/sections/phishing-report-section.tsx', 'instrumentation.node.ts', 'lib/telemetry/state.ts', 'lib/telemetry/types.ts', 'app/(main)/admin/_pages/monitoring.tsx', 'lib/admin/types.ts', 'lib/error-reporting/client.ts', 'lib/error-reporting/lite.ts', 'lib/error-reporting/scrub.ts', 'instrumentation.ts', 'app/api/health/live/route.ts', 'app/api/health/ready/route.ts', 'app/api/metrics/route.ts', 'lib/metrics/index.ts', 'lib/tracing/config.ts', 'lib/tracing/scrub.ts', 'lib/tracing/start.ts'] },
   { host: 'bulwarkmail.org', why: 'docs links of the Notices, Devices (offline mode too) and out-of-office template pages', files: ['components/admin/org/sections/announcement-section.tsx', 'components/admin/org/sections/devices-section.tsx', 'components/admin/org/sections/offline-section.tsx', 'components/admin/org/sections/retention-section.tsx', 'components/admin/org/sections/vacation-templates-section.tsx', 'components/admin/org/sections/team-mailboxes-section.tsx'] },
@@ -259,6 +269,7 @@ export const NON_REQUEST_HOSTS: readonly { host: string; files: readonly string[
  * listed with the reason.
  */
 export const BUILT_URL_FILES: readonly { file: string; why: string }[] = [
+  { file: 'lib/kumi/assistant/router.ts', why: 'Google Cloud\'s address for one location, always under aiplatform.googleapis.com; on with kumi-ai-gemini-cloud' },
   { file: 'lib/kumi/assistant/twenty.ts', why: "adds the scheme to a company's web address, written to the admin's own Twenty" },
   { file: 'lib/desktop/policy-schema.ts', why: 'parses a host out of a policy value to check it, and fetches nothing' },
   { file: 'lib/shared-account-picture.ts', why: "scheme check of a shared account's picture address before it is kept; only a blob: URL of this page is read" },

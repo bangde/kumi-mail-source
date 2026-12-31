@@ -234,7 +234,7 @@ function meetingHasEnded({ when, repeat, props }: EventForm): boolean {
 
 function EventGuestFields({ form }: { form: EventForm }) {
   const { maxParticipants } = form.props;
-  const { t, labelFor, tFind, isEdit } = form.display;
+  const { t, labelFor, isEdit } = form.display;
   const { userIsOrganizer, existingParticipants } = form.permissions;
   const { attendees, participantInputRef, guestText, setGuestText } = form.guests;
   const { availabilityWindow } = form.availability;
@@ -267,11 +267,6 @@ function EventGuestFields({ form }: { form: EventForm }) {
         // without the permission: the gap is explained, not left blank.
         <p className="mt-1.5 text-xs text-muted-foreground" role="status" data-testid="participant-availability-unavailable">
           {t("participants.availability.unavailable_on_server")}
-        </p>
-      )}
-      {availability.kind === "ok" && availability.notLookedUp && (
-        <p className="mt-1 text-xs text-muted-foreground" data-testid="participant-availability-directory-off">
-          {tFind("directory_off")}
         </p>
       )}
       {/* Stalwart refuses to save more participants - the organizer

@@ -8,6 +8,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { useConfig } from "@/hooks/use-config";
 import { withBasePath } from "@/lib/browser-navigation";
 import { useCornerCardsWait } from "@/hooks/use-corner-in-use";
+import { installOfferUsed, useInstallButtonShown, useInstallOffer } from "@/components/kumi/install-offer";
 import { useStrictestDevices } from "@/hooks/use-device-policy";
 import { readText, writeText } from "@/lib/browser-storage";
 
@@ -71,7 +72,10 @@ export function PWAInstallPrompt() {
     };
   }, [noInstallPrompt]);
 
-  const visible = showPrompt && !noInstallPrompt;
+  // Kumi Mail: /app and Settings > Get the app have an install button of their own, and it uses up the same offer.
+  const buttonShown = useInstallButtonShown();
+  const offered = useInstallOffer().install !== null;
+  const visible = showPrompt && offered && !noInstallPrompt && !buttonShown;
   useEffect(() => {
     promptVisible = visible;
     window.dispatchEvent(
@@ -87,6 +91,7 @@ export function PWAInstallPrompt() {
   const handleInstall = async () => {
     if (!deferredPrompt) return;
 
+    installOfferUsed();
     deferredPrompt.prompt();
     await deferredPrompt.userChoice;
 

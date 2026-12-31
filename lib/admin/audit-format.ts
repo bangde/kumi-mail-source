@@ -87,6 +87,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'kumi-ai.settings': 'AI providers changed',
   'kumi-ai.key_saved': 'AI provider key saved',
   'kumi-ai.key_removed': 'AI provider key removed',
+  'kumi-ai.client': 'Janet for a client changed',
   'mail_proxy.save': 'Mail server saved',
   'mail_proxy.remove': 'Mail server removed',
   'policy.update': 'User policy changed',

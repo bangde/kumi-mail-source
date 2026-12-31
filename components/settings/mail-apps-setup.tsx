@@ -5,8 +5,9 @@ import { useTranslations } from 'next-intl';
 import { Check, Copy, Loader2, PlugConnected } from '@/components/icons';
 import { useAuthStore } from '@/stores/auth-store';
 import { useIdentityStore } from '@/stores/identity-store';
-import { fetchMailClientConfig, type MailClientConfig, type MailSocketSecurity } from '@/lib/mail-client-config';
+import { configuredMailClient, fetchMailClientConfig, type MailClientConfig, type MailSocketSecurity } from '@/lib/mail-client-config';
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
+import { useConfig } from '@/hooks/use-config';
 
 /**
  * Settings > Security > "Use your mail in other apps": the user name, the
@@ -67,10 +68,17 @@ export function MailAppsSetup() {
   // The autoconfig asks for an address; a bare login name takes the first identity's.
   const emailAddress = username.includes('@') ? username : (identities.find((i) => i.email)?.email ?? '');
 
+  const { mailClientHost, davPublicUrl } = useConfig();
   const [config, setConfig] = useState<MailClientConfig | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const configured = configuredMailClient(mailClientHost, davPublicUrl);
+    if (configured) {
+      setConfig(configured);
+      setLoading(false);
+      return;
+    }
     if (!serverUrl || !emailAddress) {
       setConfig(null);
       setLoading(false);
@@ -84,7 +92,7 @@ export function MailAppsSetup() {
       setLoading(false);
     });
     return () => controller.abort();
-  }, [serverUrl, emailAddress]);
+  }, [serverUrl, emailAddress, mailClientHost, davPublicUrl]);
 
   const securityLabel = (security: MailSocketSecurity) => t(`security_${security}`);
 

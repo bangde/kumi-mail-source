@@ -10,6 +10,7 @@ import { MailtoLink } from "@/components/ui/mailto-link";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { formatAddressLines } from "@/lib/address-format";
+import { countryName, readablePhone } from "@/lib/contacts/phone-number";
 import type { ContactCard, AnniversaryDate } from "@/lib/jmap/types";
 import { getContactDisplayName, getContactPrimaryEmail, getContactPhotoRef, useContactStore } from "@/stores/contact-store";
 import { findRelatedContact, looksLikeCardUid } from "@/lib/contact-related";
@@ -283,13 +284,17 @@ export function ContactDetail({ contact, onEdit, onDelete, placeQuestion = (butt
 
               {phones.map((p, i) => {
                 const features = formatPhoneFeatures(p.features, featureLabel);
+                const readable = readablePhone(p.number ?? "");
                 const labelParts = [p.label, formatContexts(p.contexts, contextLabel), features].filter(Boolean) as string[];
                 return (
                   <FieldRow key={`ph${i}`} icon={Phone} label={labelParts.length ? labelParts.join(" · ") : t("detail.phone_default_label")}>
                     <div className="flex items-center gap-2 group">
                       <a href={`tel:${p.number}`} className="text-sm text-primary hover:underline">
-                        {p.number}
+                        {readable.text}
                       </a>
+                      {readable.country && (
+                        <span className="text-xs text-muted-foreground">{countryName(readable.country, locale)}</span>
+                      )}
                       <RowActions>
                         <CopyButton value={p.number} label={t("detail.copy_phone")} successMsg={t("detail.copied")} failMsg={t("detail.copy_failed")} />
                       </RowActions>

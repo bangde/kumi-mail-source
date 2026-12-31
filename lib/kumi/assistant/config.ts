@@ -1,4 +1,4 @@
-import { isSetUp, providersFor, type Place, type Settings } from './router';
+import { isSetUp, providersFor, ruleFor, type Place, type Settings } from './router';
 import { TwentyClient } from './twenty';
 
 /** off: switched off by the admin. not_set_up: on, but a key or an address is missing. */
@@ -12,6 +12,9 @@ export interface JanetStatus {
   to?: string[];
   /** The AI providers page; for an admin while Janet is off for the mailbox. */
   adminUrl?: string;
+  /** Kumi Mail's own pages, for someone who may use Janet. */
+  privacyUrl?: string;
+  termsUrl?: string;
 }
 
 const isOff = (value: string | undefined) => /^(off|false|0|no)$/i.test(value?.trim() ?? '');
@@ -28,10 +31,21 @@ export function aiState(settings: Settings, user: string, place: Place): CardSta
 }
 
 const DEFAULT_DAILY_LIMIT = 200;
+/** The most a mailbox can get, whatever the AI providers page says. */
 export function dailyLimit(): number {
   const raw = process.env.KUMI_ASSISTANT_DAILY_LIMIT?.trim();
   const limit = raw ? Number(raw) : DEFAULT_DAILY_LIMIT;
   return Number.isInteger(limit) && limit >= 0 ? limit : DEFAULT_DAILY_LIMIT;
+}
+
+/** Today in Bangkok, where the clients' plans are counted. */
+const dayInBangkok = (now: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(now);
+
+/** What a mailbox gets: whether it is in its free months, and its requests a day. */
+export function planOf(settings: Settings, user: string, now = new Date()): { free: boolean; limit: number } {
+  const rule = ruleFor(settings, user);
+  const free = Boolean(rule.freeUntil && dayInBangkok(now) <= rule.freeUntil);
+  return { free, limit: Math.min(rule.dailyLimit ?? (free ? settings.limits.free : settings.limits.paid), dailyLimit()) };
 }
 
 /**

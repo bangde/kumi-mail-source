@@ -17,6 +17,8 @@ import { getFileIconByName } from "@/components/files/file-icons";
 import { isInternalDrag, readDraggedNames } from "@/components/files/file-item-parts";
 import { NewFileMenuItem } from "@/components/files/new-file-menu";
 import type { TreeNameField } from "@/components/files/use-files-naming";
+import { KumiStorage } from "@/components/kumi/kumi-sidebar";
+import type { StorageQuota } from "@/lib/quota";
 import { SidebarHead } from "@/components/layout/sidebar/sidebar-head";
 import { sidebarIconStart } from "@/components/layout/sidebar/sidebar-look";
 import { SidebarHeading, SidebarItem, SidebarRule, type SidebarItemMenu } from "@/components/layout/sidebar/sidebar-parts";
@@ -85,6 +87,8 @@ export interface FilesSidebarProps {
   onOpenTrash?: () => void;
   /** Asks first, as the button above the trash does. */
   onEmptyTrash?: () => void;
+  /** Kumi Mail: storage used, shown at the foot. */
+  storage?: StorageQuota | null;
   /** Delete items dragged onto the trash entry. */
   onDropToTrash?: (names: string[]) => void;
 }
@@ -121,6 +125,7 @@ export function FilesSidebar({
   onOpenTrash,
   onEmptyTrash,
   onDropToTrash,
+  storage,
 }: FilesSidebarProps) {
   const t = useTranslations("files");
   const tMenu = useTranslations("menuAudit");
@@ -378,6 +383,8 @@ export function FilesSidebar({
           </>
         )}
       </nav>
+
+      {storage && <KumiStorage quota={storage} />}
 
       <ContextMenu ref={itemMenu.menuRef} isOpen={itemMenu.contextMenu.isOpen} position={itemMenu.contextMenu.position} onClose={itemMenu.closeContextMenu}>
         {menuTarget?.kind === "root" && (

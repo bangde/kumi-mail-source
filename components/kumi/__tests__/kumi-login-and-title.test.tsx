@@ -51,14 +51,14 @@ describe('Kumi two-step sign-in', () => {
     fireEvent.click(next);
     expect(form.getAttribute('data-kumi-step')).toBe('email');
 
-    fireEvent.change(document.getElementById('username')!, { target: { value: 'sheldon@kumi.test' } });
+    fireEvent.change(document.getElementById('username')!, { target: { value: 'dana@kumi.test' } });
     fireEvent.click(next);
     await waitFor(() => expect(form.getAttribute('data-kumi-step')).toBe('password'));
     const password = document.getElementById('password') as HTMLInputElement;
     expect(password.closest('[hidden]')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(password));
     expect(document.querySelector('[data-testid="login-submit"]')).not.toBeNull();
-    expect(document.body.textContent).toContain('sheldon@kumi.test');
+    expect(document.body.textContent).toContain('dana@kumi.test');
   }, 30_000);
 });
 

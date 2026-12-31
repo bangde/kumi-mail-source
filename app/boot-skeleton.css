@@ -340,6 +340,7 @@
   [data-boot-settings-tab="files_sync"] [data-sk-settings-tab="files_sync"],
   [data-boot-settings-tab="addons"] [data-sk-settings-tab="addons"],
   [data-boot-settings-tab="offline"] [data-sk-settings-tab="offline"],
+  [data-boot-settings-tab="phone"] [data-sk-settings-tab="phone"],
   [data-boot-settings-tab="privacy"] [data-sk-settings-tab="privacy"],
   [data-boot-settings-tab="backup"] [data-sk-settings-tab="backup"],
   [data-boot-settings-tab="desktop"] [data-sk-settings-tab="desktop"],
@@ -365,7 +366,7 @@
 @custom-variant boot-settings-troubleshooting (&:where([data-boot-settings-tabs~="troubleshooting"] *, [data-boot-settings-tab="troubleshooting"] *));
 
 /* Settings pages with one section have no section jump row (SectionNav). */
-@custom-variant boot-settings-one-section (&:where([data-boot-settings-tab="security"] *, [data-boot-settings-tab="filters"] *, [data-boot-settings-tab="vacation"] *, [data-boot-settings-tab="recovery"] *, [data-boot-settings-tab="addons"] *));
+@custom-variant boot-settings-one-section (&:where([data-boot-settings-tab="security"] *, [data-boot-settings-tab="filters"] *, [data-boot-settings-tab="vacation"] *, [data-boot-settings-tab="recovery"] *, [data-boot-settings-tab="addons"] *, [data-boot-settings-tab="phone"] *));
 /* Accessibility has eleven sections: its jump row wraps to a second line. */
 @custom-variant boot-settings-two-rows (&:where([data-boot-settings-tab="accessibility"] *));
 

@@ -49,6 +49,8 @@ export function createConfig(overrides: Partial<ConfigData> = {}): ConfigData {
     accessibilityFeedbackUrl: '',
     helpUrl: '',
     programPoliciesUrl: '',
+    davPublicUrl: '',
+    mailClientHost: '',
     easyReadUrl: '',
     accountManagementUrl: '',
     accountManagementLabel: '',

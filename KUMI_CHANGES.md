@@ -13,7 +13,7 @@ Bulwark is AGPL-3.0. When this runs for other people, set `SOURCE_CODE_URL` to t
 | App name "Kumi Mail", description, PWA colours | `dev/kumi.env` (`APP_NAME`, `APP_SHORT_NAME`, `PWA_*`) |
 | Favicon, PWA icon, sidebar logo, login logo (light + dark mark) | `public/branding/kumi/*.svg` + `FAVICON_URL`, `PWA_ICON_URL`, `APP_LOGO_*`, `LOGIN_LOGO_*` |
 | Fonts: Space Grotesk, Inter, JetBrains Mono, Noto Sans Thai (self-hosted, SIL OFL) | `public/branding/kumi/fonts/` + `THEME_FONTS` |
-| Help / Privacy / Terms / kumicrew.com links (placeholders) | `HELP_URL`, `LOGIN_PRIVACY_POLICY_URL`, `LOGIN_IMPRINT_URL`, `LOGIN_WEBSITE_URL` |
+| Help / Privacy / Terms / Program Policies / kumicrew.com links | `HELP_URL`, `LOGIN_PRIVACY_POLICY_URL`, `LOGIN_IMPRINT_URL`, `PROGRAM_POLICIES_URL`, `LOGIN_WEBSITE_URL` |
 | Colours light + dark (coral #EF5D4F, coral text #C2410C / #FCA89F, tint #FFF1EE, ink #14141A, secondary #5C5C66, page #F4F4F7; dark #0F172A / #1E293B / #334155) | Admin theme `kumi/theme/manifest.json` (Theme API v2 tokens, radii, typography) |
 | Headings in Space Grotesk, coral selection, rounder primary buttons | `kumi/theme/skin.css` (theme skin) |
 | Theme installed and set as everyone's default | `dev/install-theme.mjs` (admin API: upload theme, `themePolicy.defaultThemeId = kumi-crew`) |
@@ -21,8 +21,8 @@ Bulwark is AGPL-3.0. When this runs for other people, set `SOURCE_CODE_URL` to t
 The theme and the default are stored in Bulwark's admin data (`data/admin/`, not in git). Run `node dev/install-theme.mjs` once per new install, or upload `kumi/theme` as a zip in Admin > Themes.
 
 ### Kumi-owned files (new, no upstream conflict)
-- `components/kumi/kumi-login.tsx`, `components/kumi/kumi-login.css`: two-step sign-in pieces (heading, address chip, actions, footer, Kumi strings in English and Thai).
-- `kumi/messages/en.json`, `kumi/messages/th.json`: Kumi wording laid over Bulwark's catalogue ("Drive" for Files).
+- `components/kumi/kumi-login.tsx`, `components/kumi/kumi-login.css`: two-step sign-in pieces (heading, address chip, actions, footer, Kumi strings in English, Thai, Chinese, Japanese, Korean, Vietnamese and Hindi).
+- `kumi/messages/<locale>.json` (eight languages, see "Languages"): Kumi wording laid over Bulwark's catalogue ("Drive" for Files).
 - `dev/`: start/stop scripts, same-origin proxy, theme installer, screenshot script.
 
 ### Core files touched (re-check these on every upstream merge)
@@ -54,7 +54,6 @@ Screenshots: `dev/start-mock.sh`, then `node dev/shots-layout.mjs` (writes `scre
 - The signed-in user's avatar is coral in the top bar; in the account menu and the reply box it keeps Bulwark's per-name colour.
 - Compose is on the mail page only; the old rail had it on every page.
 - Mock mail content is Bulwark's demo data (German welcome mail etc.), only for screenshots.
-- Kumi login strings exist in English and Thai only; other languages show the English Kumi lines (the rest of Bulwark's UI is translated).
 - "Forgot your email?" link from the mockup is left out (no target yet). Bulwark's own "Forgot your password?" link shows under the password on step 2 when `LOGIN_FORGOT_PASSWORD_URL` is set (not set yet).
 - "Keep me signed in on this device" is Bulwark's "Remember me" box (same function, Bulwark's wording).
 - Default signature, branded system email and the authenticator-app flow were not in this phase.
@@ -70,7 +69,16 @@ Screenshots: `dev/start-mock.sh`, then `node dev/shots-layout.mjs` (writes `scre
 - The panel names the provider that answered, since that is who got the email.
 - Claude streams to our server; the plugin bridge hands the panel the finished text in one piece.
 - Env: `ANTHROPIC_API_KEY` (or an `ant auth login` profile), `TWENTY_API_URL`, `TWENTY_API_KEY`, `TWENTY_APP_URL`, `TWENTY_CLOSED_STAGES`, `KUMI_ASSISTANT_AI=off`, `KUMI_ASSISTANT_TWENTY=off`, `KUMI_ASSISTANT_TWENTY_USERS`, `KUMI_ASSISTANT_DAILY_LIMIT` (200). A card without its keys says "not set up". The Twenty card is closed unless `KUMI_ASSISTANT_TWENTY_USERS` lists the mailbox (`*@domain` works); AI requests count against the daily limit when they start, and a cancelled one stops the Claude request. Kumi also adds Thai words to the attachment reminder and puts the signature above the quote by default (a user can still pick below). The AI draft offers Everyone / Sender only when others were on the message.
-- Not yet tried against the real Claude API, a real Twenty or the real Stalwart.
+- In use against the real Stalwart since 1.1.0, and Claude was tried with a real key. The other AI providers: see "AI providers page". A real Twenty: check before relying on it.
+
+### Clients, their plans and their limits (plugin 1.4.0)
+
+- Kumi wizard sends each client with `PUT /api/kumi-assistant/clients` (`app/api/kumi-assistant/clients/route.ts`; `KUMI_CLIENTS_TOKEN`, own network only): `{ client, name, domains, countries, janet, freeUntil, dailyLimit, agreed }`. It becomes an entry under companies in `kumi-ai.json`. The admin can change only which providers the client may use, and note its yes. `agreed` is the business's own yes to Janet, `{ by, on }`: left out it stays as noted, null takes it back.
+- A client gets Janet only when all of this is true (`refusal()` in `router.ts`): "Open to clients" is on, its plan has her, the business said yes, none of its countries is closed to clients (`closedCountries`: Hong Kong and the EU to begin with), a country is known and the provider's rules cover it, and Gemini on Google Cloud has the server sign-in. New clients may use Google Cloud alone, the one provider the Privacy page is written for.
+- Requests a day: `limits` (10 free, 30 paying), or the client's own number, never above `KUMI_ASSISTANT_DAILY_LIMIT` (200). `freeUntil` is the last free day in Bangkok; the next day the client counts as paying.
+- `free-budget.ts`: what clients in their free months cost together in a month (`kumi-ai-free.json`). A request sets its likely price aside first, so many at once can't pass the cap.
+- `google-sign-in.ts`: a service account's key file, saved sealed like the keys. `deploy/google-sign-in.sh` makes one that may only ask the AI. The location is a setting, `eu` to begin with; `global` means any Google location.
+- Turning Janet on confirms 18 or over (Google's terms). Everybody who had turned her on before is asked once more.
 
 ### Who sees Janet, and turning her on (plugin 1.3.0)
 
@@ -103,6 +111,15 @@ A yellow notice above a risky email, with the reasons, "Move to Spam" and "It's 
 - `components/providers/intl-provider.tsx`: the browser's own catalogs now get Kumi's wording too. Before, a Kumi-only text drew its raw key, and "Drive" and five other wordings went back to Bulwark's after a language switch. `components/providers/__tests__/kumi-wording.test.ts` keeps both sides equal.
 - To try it: `KUMI_SCAM_SAMPLES=1 dev/start-mock.sh` puts six made-up emails in the practice inbox. In a test browser block the hot-reload messages `reloadPage` and `serverComponentChanges`, or the page may keep reloading.
 
+## Passwords and two-step sign-in, as people meet them
+
+Tried on 29 December 2026 with this version and Stalwart 1.3.1. The Help page says the same.
+
+- Everyone can change their own password: Settings > Password & sign-in > Change password.
+- With two-step sign-in on, IMAP and SMTP refuse the normal password. Mail apps need an app password.
+- **App passwords come first.** Once two-step sign-in is on, Stalwart refuses to make one ("not authorized"), and after the next sign-in the page shows only the button that turns two-step off. The same goes for changing the password. To change something: turn it off, sign in again, make the change, turn it on again.
+- Settings > Sharing finds nobody to share with, because the server doesn't let people search for other users. The Help page leaves sharing out for that reason.
+
 ## Languages (1.2.4)
 
 Kumi's own words are translated into th, zh, zh-TW, ja, ko and vi. Hindi came after it, see below. Bulwark's 27 other languages show those few sentences, the sign-in page's subtitle and Janet's panel in English.
@@ -111,7 +128,7 @@ Kumi's own words are translated into th, zh, zh-TW, ja, ko and vi. Hindi came af
 - Core files touched: `components/settings/appearance-settings.tsx` (sample emails, `kumi_sample`), `components/settings/folder-settings.tsx` (drag hint for screen readers, `kumi_drag`), `components/settings/address-book-management-settings.tsx` (the "Trusted Senders" book is shown in the person's language; its name on the server stays English), `components/ui/language-switcher.tsx`, `components/layout/help-links.tsx`.
 - `components/kumi/strings.ts`, `components/kumi/kumi-login.tsx`, `components/kumi/janet-settings.tsx`, `kumi/plugins/kumi-assistant/manifest.json`: the same languages. The plugin has to be installed again for its part.
 - `components/providers/__tests__/kumi-wording.test.ts` fails when a Kumi word is missing or a sentence is English in one of the six.
-- Help page: `../kumi-mail-pages/languages/` (`words.txt`, `python3 build.py`, result in `out/`, and an `nginx.conf` that picks the language from `?lang=` or the browser; run `nginx -t` first). Build again whenever `help.html` changes.
+- Help page: `../kumi-mail-pages/languages/` (`words.txt`, `python3 build.py`, result in `out/`; it takes the buttons' names from this source, `KUMI_MAIL=/path/to/kumi-mail` when that is not the folder beside it; and an `nginx.conf` that picks the language from `?lang=` or the browser; run `nginx -t` first). Build again whenever `help.html` changes, and check `help.html` whenever a setting moves or gets another name.
 - Still English: privacy, terms and program policies (they wait for the lawyer), and the admin pages Kumi added.
 - The scam warning is shown in all eight, but its word rules read English, Thai and Chinese only. Links, senders and files are checked in every language.
 
@@ -145,9 +162,35 @@ What needed more than keeping both sides, to look at again on the next merge:
 - Account menu (the picture or name): "Language" unfolds the list of languages in the menu. Same setting as Settings > General. `components/kumi/kumi-account-menu.tsx`; `components/layout/account-switcher.tsx` only mounts it, and its menu now scrolls when it is taller than the window.
 - Under the mail page on a desktop: Help, Privacy, Terms, Program Policies, and "Powered by" with `LOGIN_COMPANY_NAME`, linked to `LOGIN_WEBSITE_URL`. `components/kumi/kumi-footer.tsx`, mounted in `components/mail/mail-app.tsx` below the row of panes. Not in Mountain View, where the language stays in Settings.
 - On a phone there is no footer: the links are in the account menu.
+- Help also has a "?" icon right after the notifications bell in the top bar (`components/kumi/kumi-top-bar.tsx`), and on a phone an entry under Notifications in the ⋮ menu (`components/layout/phone-header-actions.tsx`). Both open `HELP_URL` in the reader's language in a new tab, and are left out when it is not set.
 - The sign-in page has the Program Policies link too.
 - The footer's words are in all of the app's languages (`strings.ts`, our own translations, not checked by native speakers). "Powered by" stays English.
 - New setting `programPoliciesUrl` (`PROGRAM_POLICIES_URL`, only in `.env`, not on the Branding page); empty hides the link. Core files: `lib/admin/types.ts`, `app/api/config/route.ts`, `hooks/use-config.ts`, `lib/lite-config.ts`, `lib/config-validation.ts`.
+
+## Get the app
+
+- Settings > Get the app (tab id `phone`, `components/kumi/phone-settings.tsx`): installing on this computer, a QR code to `/app`, and the steps for iPhone and Android. On a phone it shows that phone's steps and no code.
+- `/app` (`app/(main)/[locale]/app/`, `components/kumi/phone-install-page.tsx`) needs no sign-in. The QR code has no language in it, so each phone gets its own.
+- `components/kumi/install-offer.ts` keeps the browser's install offer (Chrome, Edge) for the corner card, Settings and `/app`: it comes once and can be used once. Without an offer the steps of the browser show: Chrome, Edge, Safari on a Mac; others are sent to one of these.
+- `components/kumi/qr-code.tsx` draws the code in the browser with the `qrcode` package that was there already: level H, 4 dots of white around it, the mark on 20% of the width.
+- The words are `kumi_phone`, `pwa_install.title` and `settings.tabs.phone` in `kumi/messages/`. People are asked to install "the Kumi Mail App"; its icon says "Kumi Mail". Computer menu names come from the help pages of Google, Microsoft and Apple in each language (no Hindi ones for Edge and Safari); the phones' button names are our own translations.
+- Core files: `components/settings/settings-app.tsx`, `settings-tab-icons.ts`, `lib/settings-search.ts` (no rows listed: its tests know only Bulwark's words), `lib/settings-tabs.ts`, `lib/route-groups.ts`, `lib/tracing/scrub.ts`, `app/boot-skeleton.css`, `components/pwa-install-prompt.tsx` (its card stays away on both pages).
+
+## Calendar and phone fixes (Dec 31, 2026)
+
+- New settings `davPublicUrl` (`DAV_PUBLIC_URL`) and `mailClientHost` (`MAIL_CLIENT_HOST`), only in `.env`. The webmail's host serves neither CalDAV nor a mail autoconfig, so Settings > Calendar and "Use your mail in other apps" showed a dead address and no server names. Empty keeps Bulwark's behaviour. Core files: those of `programPoliciesUrl`, `lib/mail-client-config.ts`, `components/settings/mail-apps-setup.tsx`, `components/settings/calendar-management-settings.tsx`.
+- `components/settings/account-security-settings.tsx`, `lib/settings-search.ts`: no "Link the mobile app"; it signs in Bulwark's phone app. `link-device-section.tsx` stays, unused.
+- `components/calendar/event-edit-fields.tsx`, `use-event-schedule.ts`: no note under a guest that the server's directory can't be searched. Team view and the scheduling assistant keep it, in our words (`find_time` in `kumi/messages/`; not checked by native speakers).
+- `lib/verification-code.ts`: the PIN after a phone number to dial (Google Meet) is no sign-in code.
+- `components/calendar/calendar-question.tsx`: guests who declined are not counted among those who get a cancellation; Stalwart sends them none.
+
+## Storage used in Files
+
+- The line at the foot of Mail's folders ("323 KB of 5 GB used") is at the foot of the Files folders too; on a phone in the drawer behind the menu button. `KumiStorage` in `components/kumi/kumi-sidebar.tsx`, the figure from `components/kumi/use-files-storage.ts`.
+- One figure for both: Stalwart counts mail and files against one limit per mailbox (checked on 1.3.1: `Quota/get` gives the same numbers for `Email` and `FileNode`, and a filed file raises both).
+- Files asks again after every listing, so the line follows an upload or a deletion. Things in the Trash still count.
+- Not in Mountain View (its account menu has it) and not in the Tabs layout.
+- Core files: `components/files/files-app.tsx`, `file-browser.tsx`, `files-sidebar.tsx`.
 
 ## Running locally
 - `dev/start.sh` (production build, real Stalwart through the local proxy, http://127.0.0.1:3080); `dev/start.sh --build` after code changes.
@@ -158,3 +201,11 @@ What needed more than keeping both sides, to look at again on the next merge:
 - Secrets (admin password, session secret) live in `dev/.secrets.env` (git-ignored, mode 600). Logs go to `~/.cache/kumi-mail/` (outside the repo, because the dev server watches the repo).
 - Layout and assistant screenshots: `node dev/shots-layout.mjs [name ...]`, or `... assistant` after `start-mock.sh --assistant`.
 - Screenshots: `node dev/shot.mjs <name> <path> [w] [h] [light|dark] [login|email-next|thai]` (NODE_PATH=node_modules).
+
+## Country codes for phone numbers
+
+- `components/contacts/phone-number-input.tsx` (new): the phone field with a searchable country code picker. Used in the contact form and for phone and mobile under Settings > Your details (the organisation signature).
+- `lib/contacts/phone-number.ts` (new): takes a stored number apart and puts it together, with `libphonenumber-js` (MIT; its smallest country list). A number is still stored as one text ("+66 81 234 5678"), so CardDAV, vCard and phones see nothing new.
+- A stored number without a code is never given one: the picker says "Code" until someone picks a country. A new number starts with the country of the computer's time zone. A number nobody changed is saved exactly as it was.
+- `lib/contacts/phone-search.ts` (new): "081 234 5678" finds "+66 81 234 5678" in the contact list and the global search.
+- Core files touched: `components/contacts/contact-form.tsx`, `contact-detail.tsx` (number spaced, country beside it), `components/settings/signature-details-section.tsx`, `lib/contacts/contact-list-order.ts`, `lib/global-search/providers/contacts.ts`. Words: `kumi_country_code` in `kumi/messages/`.

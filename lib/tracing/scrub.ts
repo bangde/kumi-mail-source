@@ -39,6 +39,7 @@ export const ROUTE_PATTERNS: readonly string[] = [
   '/[locale]/files/[[...segments]]',
   '/[locale]/login',
   '/[locale]/mail/[[...segments]]',
+  '/[locale]/app',
   '/[locale]/plugins/oauth/callback',
   '/[locale]/popout/compose',
   '/[locale]/popout/document',

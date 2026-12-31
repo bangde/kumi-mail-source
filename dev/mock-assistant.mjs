@@ -62,6 +62,10 @@ createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
   const body = await read(req).catch(() => ({}));
   if (pathname === '/v1/messages') return claude(body, res);
+  if (pathname === '/token') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ access_token: 'sample-token', expires_in: 3600 }));
+  }
   const [, id, path] = /^\/(openai|grok|deepseek|gemini|gemini-cloud|local)(\/.+)$/.exec(pathname) ?? [];
   if (id) return other(id, path, body, res);
   const data = pathname === '/graphql' ? twenty(body) : null;

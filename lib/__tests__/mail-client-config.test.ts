@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchMailClientConfig, mailClientConfigUrl, parseMailClientConfig } from '../mail-client-config';
+import { configuredMailClient, fetchMailClientConfig, mailClientConfigUrl, onDavHost, parseMailClientConfig } from '../mail-client-config';
 
 // The autoconfig document Stalwart 1.0 serves, cut down. It writes the
 // %EMAILADDRESS% placeholder as the username whatever address it was asked
@@ -102,5 +102,24 @@ describe('fetchMailClientConfig', () => {
     const never = vi.fn();
     expect(await fetchMailClientConfig('https://x.example', 'me', never)).toBeNull();
     expect(never).not.toHaveBeenCalled();
+  });
+});
+
+describe('addresses from the settings (Kumi)', () => {
+  it('names the mail host and the calendar host', () => {
+    expect(configuredMailClient('mx1.kumicrew.com', 'https://dav.kumicrew.com')).toEqual({
+      imap: { hostname: 'mx1.kumicrew.com', port: 993, security: 'ssl' },
+      smtp: { hostname: 'mx1.kumicrew.com', port: 465, security: 'ssl' },
+      caldav: 'https://dav.kumicrew.com/.well-known/caldav',
+      carddav: 'https://dav.kumicrew.com/.well-known/carddav',
+    });
+    expect(configuredMailClient('', 'https://dav.kumicrew.com')).toBeNull();
+    expect(configuredMailClient('mx1.kumicrew.com', '')).not.toHaveProperty('caldav', expect.anything());
+  });
+
+  it('moves a CalDAV address to the calendar host', () => {
+    expect(onDavHost('https://webmail.kumicrew.com/.well-known/caldav', 'https://dav.kumicrew.com/')).toBe('https://dav.kumicrew.com/.well-known/caldav');
+    expect(onDavHost('https://host.example/stalwart/dav/cal/me%40example.com', 'https://dav.example')).toBe('https://dav.example/dav/cal/me%40example.com');
+    expect(onDavHost('https://host.example/.well-known/caldav', '')).toBe('https://host.example/.well-known/caldav');
   });
 });

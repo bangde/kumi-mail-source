@@ -208,7 +208,7 @@ describe('ContactForm', () => {
     async function submitPhoneChange(contact: ContactCard) {
       const onSave = vi.fn().mockResolvedValue(undefined);
       render(<ContactForm contact={contact} onSave={onSave} onCancel={vi.fn()} />);
-      fireEvent.change(screen.getByDisplayValue('+33612345678'), { target: { value: '+33699999999' } });
+      fireEvent.change(screen.getByDisplayValue('612345678'), { target: { value: '+33699999999' } });
       fireEvent.submit(screen.getByText('save').closest('form')!);
       await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
       return onSave;
@@ -446,7 +446,7 @@ describe('ContactForm', () => {
             loadCurrentMedia={loadCurrentMedia}
           />,
         );
-        fireEvent.change(screen.getByDisplayValue('+33612345678'), { target: { value: '+33699999999' } });
+        fireEvent.change(screen.getByDisplayValue('612345678'), { target: { value: '+33699999999' } });
         fireEvent.submit(screen.getByText('save').closest('form')!);
 
         await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
@@ -735,7 +735,8 @@ describe('ContactForm keeps what was not edited', () => {
   // "car"; a custom label arrives as X-ABLabel, the phone's `label`.
   describe('a phone type the form has no option for', () => {
     const phoneSelects = (number: string) => {
-      const row = screen.getByDisplayValue(number).parentElement!;
+      // The code is in the picker beside the field, which holds the rest (Kumi Mail).
+      const row = screen.getByDisplayValue(number.replace(/^\+49 /, '')).parentElement!.parentElement!;
       const [type, context] = Array.from(row.querySelectorAll('select'));
       return { type, context };
     };
@@ -754,7 +755,7 @@ describe('ContactForm keeps what was not edited', () => {
         const { context } = phoneSelects('+49 151 34');
         expect(context.value).toBe('car');
         expect(context.selectedOptions[0].textContent).toBe('car');
-        fireEvent.change(screen.getByDisplayValue('+49 151 34'), { target: { value: '+49 151 56' } });
+        fireEvent.change(screen.getByDisplayValue('151 34'), { target: { value: '+49 151 56' } });
       });
       expect(phones).toEqual({ p0: { number: '+49 151 56', contexts: { car: true } } });
     });
@@ -763,7 +764,7 @@ describe('ContactForm keeps what was not edited', () => {
       const phones = await saveAfter({ p0: { number: '+49 151 34', label: 'Car', features: { voice: true } } }, () => {
         expect(phoneSelects('+49 151 34').type.selectedOptions[0].textContent).toBe('phone_custom');
         expect(screen.getByLabelText('phone_custom_label')).toHaveValue('Car');
-        fireEvent.change(screen.getByDisplayValue('+49 151 34'), { target: { value: '+49 151 56' } });
+        fireEvent.change(screen.getByDisplayValue('151 34'), { target: { value: '+49 151 56' } });
       });
       expect(phones).toEqual({ p0: { number: '+49 151 56', label: 'Car', features: { voice: true } } });
     });

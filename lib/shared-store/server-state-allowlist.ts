@@ -37,6 +37,7 @@ export const SERVER_STATE_ALLOWLIST: AllowedState[] = [
   { site: 'app/api/dev-jmap/_mock/protocol.ts#stateCounter', class: 'per-process', why: 'dev mock JMAP server' },
   { site: 'app/api/dev-jmap/_mock/contacts.ts#samplePhotos', class: 'per-process', why: 'dev mock JMAP server' },
   { site: 'app/api/dev-jmap/_mock/files.ts#uploadedBlobs', class: 'per-process', why: 'dev mock JMAP server' },
+  { site: 'lib/kumi/assistant/google-sign-in.ts#tokens', class: 'cache', why: 'Google access tokens for at most an hour; each replica gets its own, and one Google refuses is dropped' },
   { site: 'lib/admin/session.ts#badProxyDepthLogged', class: 'per-process', why: 'an unusable TRUSTED_PROXY_DEPTH, logged once per process' },
   { site: 'lib/admin/login-server.ts#reported', class: 'per-process', why: 'which DOMAIN_BRANDING entries with an unusable sign-in server were logged, once per process' },
   { site: 'lib/admin/mail-account-admin.ts#adminCheckCache', class: 'cache', why: 'what the mail server says about a credential for the admin check, 60 s per entry, capped at 1000' },

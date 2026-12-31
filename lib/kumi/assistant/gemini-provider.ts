@@ -5,13 +5,16 @@ import { AiError, type AiCallOptions } from './provider';
 /**
  * Gemini through generateContent, which Google offers in two places with the
  * same body: the Gemini API (AI Studio keys) and Google Cloud (express-mode
- * keys), the one Google points to where the Gemini API isn't offered.
+ * keys, or the server sign-in in a project), the one Google points to where the Gemini API isn't offered.
  */
 export interface GeminiOptions {
   name: string;
   /** What `/models/<model>:generateContent` is added to. */
   baseUrl: string;
+  /** An API key; empty when `token` signs in. */
   apiKey: string;
+  /** Google's server sign-in: a token for each request. */
+  token?: { get: (signal?: AbortSignal) => Promise<string>; forget: () => void };
   model: string;
   fetch?: typeof fetch;
 }
@@ -77,9 +80,12 @@ export class GeminiProvider extends PromptedProvider {
     return text;
   }
 
-  private post(request: Record<string, unknown>, options?: AiCallOptions): Promise<PostResult> {
-    const { baseUrl, model, apiKey, fetch: fetchFn } = this.options;
-    return send(`${baseUrl}/models/${encodeURIComponent(model)}:generateContent`, { headers: { 'x-goog-api-key': apiKey }, body: request, signal: options?.signal }, fetchFn);
+  private async post(request: Record<string, unknown>, options?: AiCallOptions): Promise<PostResult> {
+    const { baseUrl, model, apiKey, token, fetch: fetchFn } = this.options;
+    const headers: Record<string, string> = token ? { authorization: `Bearer ${await token.get(options?.signal)}` } : { 'x-goog-api-key': apiKey };
+    const result = await send(`${baseUrl}/models/${encodeURIComponent(model)}:generateContent`, { headers, body: request, signal: options?.signal }, fetchFn);
+    if (result.status === 401) token?.forget();
+    return result;
   }
 }
 

@@ -22,7 +22,7 @@ interface JanetStore {
 }
 export const useJanetStore = create<JanetStore>(() => ({ account: null, status: null }));
 
-type Action = { action: 'status' | 'turn-off' } | { action: 'turn-on'; to: string[] };
+type Action = { action: 'status' | 'turn-off' } | { action: 'turn-on'; to: string[]; adult: true };
 
 /** The same request as her panel makes (lib/plugin-sandbox/host-api-network.ts), for the open account. */
 async function ask(body: Action): Promise<JanetStatus> {
@@ -50,10 +50,10 @@ function load(account: string) {
   );
 }
 
-/** Turns Janet on or off for the open account. Throws when the server didn't take it. */
+/** Turns Janet on or off for the open account; the switch's words say that on confirms 18 or over. Throws when the server didn't take it. */
 export async function switchJanet(on: boolean): Promise<JanetStatus> {
   const { account, status } = useJanetStore.getState();
-  const next = await ask(on ? { action: 'turn-on', to: status?.to ?? [] } : { action: 'turn-off' });
+  const next = await ask(on ? { action: 'turn-on', to: status?.to ?? [], adult: true } : { action: 'turn-off' });
   if (account && isFor(account)) useJanetStore.setState({ status: next });
   return next;
 }

@@ -1,7 +1,7 @@
 {
   "id": "kumi-assistant",
   "name": "Janet",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "author": "Kumi Crew",
   "description": "Janet, the AI helper: summaries, reply drafts and meetings from the open conversation, and what Twenty knows about its sender.",
   "type": "ui-extension",
@@ -88,7 +88,12 @@
       "admin_not_set_up": "Janet needs an AI provider first.",
       "admin_only": "Only you see this, because you are an administrator.",
       "open_ai_settings": "Open AI settings",
-      "error_not_turned_on": "Janet is turned off for this mailbox. You can turn her on in Settings, under Privacy & security."
+      "error_not_turned_on": "Janet is turned off for this mailbox. You can turn her on in Settings, under Privacy & security.",
+      "turn_on_adult": "By turning her on, you confirm that you are 18 or over and accept how Kumi Mail's Privacy and Terms pages describe Janet.",
+      "privacy": "Privacy",
+      "terms": "Terms",
+      "error_daily_limit_free": "You have used today's {limit} free Janet requests. You get more tomorrow. Paying customers get {paid} a day.",
+      "error_free_budget": "The free Janet requests for this month are used up. She is back on the 1st of next month. Your email keeps working as usual."
     },
     "th": {
       "ai_title": "Janet",
@@ -160,7 +165,12 @@
       "admin_only": "มีเพียงคุณที่เห็นข้อความนี้ เพราะคุณเป็นผู้ดูแลระบบ",
       "open_ai_settings": "เปิดการตั้งค่า AI",
       "error_not_turned_on": "Janet ปิดอยู่สำหรับกล่องจดหมายนี้ เปิดได้ในการตั้งค่า หัวข้อความเป็นส่วนตัวและความปลอดภัย",
-      "plugin.description": "Janet ผู้ช่วย AI: สรุป ร่างคำตอบ และการนัดหมายจากบทสนทนาที่เปิดอยู่ และข้อมูลที่ Twenty มีเกี่ยวกับผู้ส่ง"
+      "plugin.description": "Janet ผู้ช่วย AI: สรุป ร่างคำตอบ และการนัดหมายจากบทสนทนาที่เปิดอยู่ และข้อมูลที่ Twenty มีเกี่ยวกับผู้ส่ง",
+      "turn_on_adult": "เมื่อเปิดใช้ คุณยืนยันว่ามีอายุ 18 ปีขึ้นไป และยอมรับสิ่งที่หน้าความเป็นส่วนตัวและข้อกำหนดของ Kumi Mail ระบุเกี่ยวกับ Janet",
+      "privacy": "ความเป็นส่วนตัว",
+      "terms": "ข้อกำหนด",
+      "error_daily_limit_free": "วันนี้คุณใช้ Janet ฟรีครบ {limit} ครั้งแล้ว พรุ่งนี้ใช้ได้อีก ลูกค้าแบบชำระเงินใช้ได้วันละ {paid} ครั้ง",
+      "error_free_budget": "สิทธิ์ใช้ Janet ฟรีของเดือนนี้หมดแล้ว เธอจะกลับมาในวันที่ 1 ของเดือนหน้า อีเมลของคุณยังใช้ได้ตามปกติ"
     },
     "zh": {
       "ai_title": "Janet",
@@ -232,7 +242,12 @@
       "admin_only": "只有您能看到此信息，因为您是管理员。",
       "open_ai_settings": "打开 AI 设置",
       "error_not_turned_on": "此邮箱已关闭 Janet。您可以在“设置”的“隐私与安全”中开启。",
-      "plugin.description": "AI 助手 Janet：总结、起草回复、从当前对话中查找会议，并显示 Twenty 中有关发件人的信息。"
+      "plugin.description": "AI 助手 Janet：总结、起草回复、从当前对话中查找会议，并显示 Twenty 中有关发件人的信息。",
+      "turn_on_adult": "开启即表示您确认已年满 18 岁，并接受 Kumi Mail 隐私权页面和条款页面中关于 Janet 的说明。",
+      "privacy": "隐私权",
+      "terms": "条款",
+      "error_daily_limit_free": "您今天的 {limit} 次免费 Janet 请求已用完，明天会有新的次数。付费客户每天有 {paid} 次。",
+      "error_free_budget": "本月的免费 Janet 请求已用完，下个月 1 日恢复。您的邮件照常使用。"
     },
     "zh-TW": {
       "ai_title": "Janet",
@@ -304,7 +319,12 @@
       "admin_only": "只有您能看到此訊息，因為您是管理員。",
       "open_ai_settings": "開啟 AI 設定",
       "error_not_turned_on": "此信箱已關閉 Janet。您可以在「設定」的「隱私與安全」中開啟。",
-      "plugin.description": "AI 助手 Janet：摘要、草擬回覆、從目前對話中尋找會議，並顯示 Twenty 中有關寄件者的資訊。"
+      "plugin.description": "AI 助手 Janet：摘要、草擬回覆、從目前對話中尋找會議，並顯示 Twenty 中有關寄件者的資訊。",
+      "turn_on_adult": "開啟即表示您確認已年滿 18 歲，並接受 Kumi Mail 隱私權頁面和條款頁面中關於 Janet 的說明。",
+      "privacy": "隱私權",
+      "terms": "條款",
+      "error_daily_limit_free": "您今天的 {limit} 次免費 Janet 請求已用完，明天會有新的次數。付費客戶每天有 {paid} 次。",
+      "error_free_budget": "本月的免費 Janet 請求已用完，下個月 1 日恢復。您的郵件照常使用。"
     },
     "ja": {
       "ai_title": "Janet",
@@ -376,7 +396,12 @@
       "admin_only": "管理者であるあなただけに表示されています。",
       "open_ai_settings": "AI の設定を開く",
       "error_not_turned_on": "このメールボックスでは Janet はオフになっています。「設定」の「プライバシーとセキュリティ」でオンにできます。",
-      "plugin.description": "AI アシスタントの Janet：開いている会話の要約、返信の下書き、会議の検出と、差出人について Twenty にある情報。"
+      "plugin.description": "AI アシスタントの Janet：開いている会話の要約、返信の下書き、会議の検出と、差出人について Twenty にある情報。",
+      "turn_on_adult": "オンにすると、18 歳以上であることを確認し、Janet に関する Kumi Mail のプライバシーと利用規約の説明に同意したことになります。",
+      "privacy": "プライバシー",
+      "terms": "利用規約",
+      "error_daily_limit_free": "今日の無料の Janet リクエスト {limit} 回を使い切りました。明日また使えます。有料のお客様は 1 日 {paid} 回です。",
+      "error_free_budget": "今月の無料の Janet リクエストを使い切りました。来月 1 日からまた使えます。メールは通常どおり使えます。"
     },
     "ko": {
       "ai_title": "Janet",
@@ -448,7 +473,12 @@
       "admin_only": "관리자인 본인에게만 보이는 메시지입니다.",
       "open_ai_settings": "AI 설정 열기",
       "error_not_turned_on": "이 메일함에서는 Janet이 꺼져 있습니다. 설정의 ‘개인정보 및 보안’에서 켤 수 있습니다.",
-      "plugin.description": "AI 도우미 Janet: 열려 있는 대화의 요약, 답장 초안, 회의 찾기와 보낸 사람에 대한 Twenty 정보."
+      "plugin.description": "AI 도우미 Janet: 열려 있는 대화의 요약, 답장 초안, 회의 찾기와 보낸 사람에 대한 Twenty 정보.",
+      "turn_on_adult": "켜면 만 18세 이상임을 확인하고, Janet에 관한 Kumi Mail 개인정보 및 약관 페이지의 내용에 동의하는 것입니다.",
+      "privacy": "개인정보",
+      "terms": "약관",
+      "error_daily_limit_free": "오늘의 무료 Janet 요청 {limit}회를 모두 썼습니다. 내일 다시 쓸 수 있습니다. 유료 고객은 하루 {paid}회입니다.",
+      "error_free_budget": "이번 달 무료 Janet 요청을 모두 썼습니다. 다음 달 1일부터 다시 쓸 수 있습니다. 메일은 평소처럼 작동합니다."
     },
     "vi": {
       "ai_title": "Janet",
@@ -520,7 +550,12 @@
       "admin_only": "Chỉ bạn thấy thông báo này, vì bạn là quản trị viên.",
       "open_ai_settings": "Mở cài đặt AI",
       "error_not_turned_on": "Janet đang tắt cho hộp thư này. Bạn có thể bật cô ấy trong Cài đặt, mục Quyền riêng tư và bảo mật.",
-      "plugin.description": "Janet, trợ lý AI: tóm tắt, soạn trả lời và tìm cuộc họp từ cuộc trao đổi đang mở, cùng thông tin Twenty có về người gửi."
+      "plugin.description": "Janet, trợ lý AI: tóm tắt, soạn trả lời và tìm cuộc họp từ cuộc trao đổi đang mở, cùng thông tin Twenty có về người gửi.",
+      "turn_on_adult": "Khi bật, bạn xác nhận rằng bạn từ 18 tuổi trở lên và chấp nhận những gì trang Quyền riêng tư và Điều khoản của Kumi Mail nói về Janet.",
+      "privacy": "Quyền riêng tư",
+      "terms": "Điều khoản",
+      "error_daily_limit_free": "Bạn đã dùng hết {limit} yêu cầu Janet miễn phí hôm nay. Ngày mai bạn sẽ có thêm. Khách hàng trả phí có {paid} yêu cầu mỗi ngày.",
+      "error_free_budget": "Các yêu cầu Janet miễn phí của tháng này đã hết. Cô ấy sẽ trở lại vào ngày 1 tháng sau. Email của bạn vẫn hoạt động bình thường."
     },
     "hi": {
       "ai_title": "Janet",
@@ -592,7 +627,12 @@
       "admin_only": "यह केवल आपको दिखता है, क्योंकि आप एडमिन हैं।",
       "open_ai_settings": "AI सेटिंग खोलें",
       "error_not_turned_on": "Janet इस मेलबॉक्स के लिए बंद है। आप उसे सेटिंग में \"गोपनीयता और सुरक्षा\" के नीचे चालू कर सकते हैं।",
-      "plugin.description": "Janet, AI सहायक: खुली बातचीत से सारांश, जवाब का मसौदा और मीटिंग, और प्रेषक के बारे में Twenty की जानकारी।"
+      "plugin.description": "Janet, AI सहायक: खुली बातचीत से सारांश, जवाब का मसौदा और मीटिंग, और प्रेषक के बारे में Twenty की जानकारी।",
+      "turn_on_adult": "उसे चालू करके आप पुष्टि करते हैं कि आपकी उम्र 18 साल या उससे ज़्यादा है और आप Janet के बारे में Kumi Mail के गोपनीयता और शर्तें पेज की बातें स्वीकार करते हैं।",
+      "privacy": "गोपनीयता",
+      "terms": "शर्तें",
+      "error_daily_limit_free": "आपने आज के {limit} मुफ़्त Janet अनुरोध इस्तेमाल कर लिए हैं। कल और मिलेंगे। भुगतान करने वाले ग्राहकों को रोज़ {paid} मिलते हैं।",
+      "error_free_budget": "इस महीने के मुफ़्त Janet अनुरोध पूरे हो गए हैं। वह अगले महीने की 1 तारीख को लौटेगी। आपका ईमेल पहले की तरह चलता रहेगा।"
     }
   }
 }

@@ -29,6 +29,7 @@ import {
   type PhoneEntry, type PhotoEdit,
 } from "./contact-form-model";
 import { processImageFile } from "./contact-photo-file";
+import { PhoneNumberInput } from "./phone-number-input";
 import { CategoryComboBox } from "./category-combo-box";
 import { anniversaryDateToString } from "@/lib/vcard/dates";
 
@@ -950,19 +951,17 @@ export function ContactForm({ contact: editedContact, addressBooks, allKeywords,
                 const initialPhone = entry.key ? initialRows.phones.find(r => r.key === entry.key) : undefined;
                 return (
                   <div key={i} className="flex flex-wrap @md:flex-nowrap items-center gap-2">
-                    <Input
+                    <PhoneNumberInput
                       id={fieldId(`phone-${i}`)}
-                      type="tel"
-                      inputMode="tel"
                       value={entry.number}
-                      onChange={(e) => {
+                      onChange={(number) => {
                         const next = [...phones];
-                        next[i] = { ...next[i], number: e.target.value };
+                        next[i] = { ...next[i], number };
                         setPhones(next);
                       }}
                       placeholder={t("phone_placeholder")}
                       aria-label={i > 0 ? t("phone") : undefined}
-                      className="min-w-0 flex-1 basis-40"
+                      className="min-w-0 flex-1 basis-60"
                     />
                     <Select
                       value={entry.feature}

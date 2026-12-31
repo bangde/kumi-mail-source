@@ -17,6 +17,7 @@ import {
   Key,
   Monitor,
   Wrench,
+  Smartphone,
   type AppIcon, FilterCog, Restore, PenSquare, Folder, Share, Shield,
 } from '@/components/icons';
 import type { SettingsSearchTab } from '@/lib/settings-search';
@@ -47,6 +48,7 @@ export const SETTINGS_TAB_ICONS: Record<SettingsSearchTab, AppIcon> = {
   files_sync: FolderSync,
   addons: Puzzle,
   offline: CloudOff,
+  phone: Smartphone,
   privacy: Shield,
   backup: Database,
   desktop: Monitor,
@@ -63,7 +65,7 @@ export type SettingsTabGroup = 'top' | 'mail' | 'apps' | 'bottom';
  * from the last session's hints.
  */
 export const SETTINGS_NAV_GROUPS: readonly { group: SettingsTabGroup; tabs: readonly SettingsSearchTab[] }[] = [
-  { group: 'top', tabs: ['account', 'security', 'privacy', 'sharing', 'notifications', 'general', 'desktop', 'offline', 'appearance', 'accessibility'] },
+  { group: 'top', tabs: ['account', 'security', 'privacy', 'sharing', 'notifications', 'phone', 'general', 'desktop', 'offline', 'appearance', 'accessibility'] },
   { group: 'mail', tabs: ['message_list', 'reading', 'composing', 'organize', 'filters', 'vacation', 'recovery'] },
   { group: 'apps', tabs: ['calendar', 'contacts', 'files', 'files_sync', 'addons'] },
   { group: 'bottom', tabs: ['backup', 'troubleshooting', 'about'] },

@@ -19,7 +19,7 @@ export const API_GROUPS: readonly string[] = [
 
 /** The page areas under app/(main)/[locale], plus the pages outside it. */
 export const PAGE_AREAS: readonly string[] = [
-  'apps', 'auth', 'calendar', 'tasks', 'contacts', 'files', 'login', 'mail', 'plugins', 'popout', 'pro', 'settings',
+  'app', 'apps', 'auth', 'calendar', 'tasks', 'contacts', 'files', 'login', 'mail', 'plugins', 'popout', 'pro', 'settings',
   'admin', 'book', 'poll', 'setup', 'connector', 'protocol', 'plugin-sandbox', 'plugin-sandbox-privileged',
 ];
 

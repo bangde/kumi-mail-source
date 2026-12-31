@@ -13,7 +13,8 @@
   },
   "settings": {
     "tabs": {
-      "files": "드라이브"
+      "files": "드라이브",
+      "phone": "앱 받기"
     },
     "notifications": {
       "push": {
@@ -221,5 +222,55 @@
   },
   "kumi_drag": {
     "how": "스페이스바를 눌러 항목을 집고 화살표 키로 옮기세요. 스페이스바를 다시 누르면 놓이고, Esc 키를 누르면 취소됩니다."
+  },
+  "pwa_install": {
+    "title": "{appName} 앱 설치"
+  },
+  "kumi_phone": {
+    "title": "Kumi Mail 앱 받기",
+    "intro": "무료이며 스토어에서 내려받을 필요가 없습니다. 컴퓨터와 휴대전화에서 다른 앱처럼 열 수 있습니다.",
+    "computer": "이 컴퓨터에서",
+    "computer_intro": "Windows, Mac, Linux용입니다. 별도의 창과 아이콘이 생깁니다.",
+    "computer_done": "이 컴퓨터에는 이미 Kumi Mail 앱이 있습니다.",
+    "chrome_menu": "오른쪽 위의 메뉴 <menu></menu>를 클릭합니다.",
+    "chrome_install": "<b>전송, 저장 및 공유</b>를 선택한 다음 <install>Kumi Mail 설치</install> 또는 <b>페이지를 앱으로 설치</b>를 선택하고 확인합니다.",
+    "edge_menu": "오른쪽 위의 <more>설정 등</more>을 클릭합니다.",
+    "edge_install": "<b>추가 도구</b>, <b>앱</b>을 차례로 선택한 다음 <install>Kumi Mail 설치</install> 또는 <b>이 사이트를 앱으로 설치</b>를 선택하고 확인합니다.",
+    "safari_menu": "화면 맨 위의 메뉴 막대에서 <b>파일</b>, <b>Dock에 추가</b>를 차례로 선택합니다.",
+    "safari_add": "<b>추가</b>를 클릭합니다. macOS Sonoma 이상이 필요합니다.",
+    "other_browser": "Chrome이나 Edge, Mac에서는 Safari에서도 <b>{address}</b>을(를) 열고 그곳의 단계를 따르세요.",
+    "scan": "휴대전화 카메라로 스캔하세요",
+    "scan_next": "나타나는 링크를 누른 다음, 아래에서 사용 중인 휴대전화의 단계를 따르세요.",
+    "no_camera": "카메라가 없나요? 휴대전화 브라우저에 <b>{address}</b>을(를) 입력하세요.",
+    "qr_alt": "{address}을(를) 여는 QR 코드",
+    "iphone": "iPhone 및 iPad",
+    "android": "Android",
+    "iphone_open": "<b>Safari</b>에서 링크를 엽니다.",
+    "iphone_share": "<share>공유</share>를 누릅니다. 보이지 않으면 먼저 <more>더 보기</more>를 누르세요.",
+    "iphone_add": "<add>홈 화면에 추가</add>를 선택한 다음 <b>추가</b>를 누릅니다.",
+    "android_open": "<b>Chrome</b>에서 링크를 엽니다.",
+    "android_menu": "오른쪽 위의 메뉴 <menu></menu>를 누릅니다.",
+    "android_add": "<install>앱 설치</install> 또는 <b>홈 화면에 추가</b>를 누르고 확인합니다.",
+    "sign_in": "홈 화면에서 Kumi Mail을 열고 로그인합니다.",
+    "safe": "안전을 위해 QR 코드는 Kumi Mail을 열기만 합니다. 로그인할 때는 본인의 비밀번호가 필요합니다.",
+    "page_title": "Kumi Mail 앱 설치",
+    "page_intro": "1분도 걸리지 않습니다.",
+    "in_app": "링크가 LINE 같은 다른 앱 안에서 열렸나요? 먼저 Safari나 Chrome에서 여세요.",
+    "install": "Kumi Mail 앱 설치",
+    "i_use_android": "Android를 사용합니다",
+    "i_use_iphone": "iPhone을 사용합니다",
+    "open": "나중에, Kumi Mail 열기"
+  },
+  "find_time": {
+    "directory_off": "Kumi Mail이 이 서버에서 사람을 찾을 수 없어 바쁜 시간이 표시되지 않습니다.",
+    "unknown_note": "Kumi Mail은 나와 공유된 캘린더의 바쁜 시간만 볼 수 있습니다. 이 사람들은 비어 있는지 공유하지 않은 것인지 구분할 수 없습니다.",
+    "unavailable": "이 서버에서는 일정 가능 여부를 사용할 수 없어 Kumi Mail이 시간을 제안할 수 없습니다."
+  },
+  "kumi_country_code": {
+    "country_code": "국가 번호",
+    "code": "번호",
+    "none": "국가 번호 없음",
+    "search": "국가 또는 번호 검색",
+    "no_match": "국가를 찾을 수 없음"
   }
 }

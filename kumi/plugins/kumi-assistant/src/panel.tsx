@@ -12,8 +12,12 @@ const { useEffect, useState } = React;
 const t = (key: string, vars?: Record<string, string | number>) => api.i18n.t(key, vars);
 
 const ERRORS = new Set([
-  'declined', 'too_long', 'busy', 'sign_in', 'daily_limit', 'provider_limit', 'twenty_sign_in', 'twenty_unreachable', 'twenty_failed', 'not_set_up', 'off', 'not_turned_on',
+  'declined', 'too_long', 'busy', 'sign_in', 'daily_limit', 'daily_limit_free', 'free_budget', 'provider_limit', 'twenty_sign_in', 'twenty_unreachable', 'twenty_failed', 'not_set_up', 'off', 'not_turned_on',
 ]);
+
+/** The day's or the month's requests are used up: news, not a fault. */
+class LimitReached extends Error {}
+const LIMITS = new Set(['daily_limit', 'daily_limit_free', 'free_budget']);
 
 /** One request to the assistant's route; failures become a sentence for the user. */
 async function ask<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {
@@ -24,8 +28,9 @@ async function ask<T>(action: string, body: Record<string, unknown> = {}): Promi
     throw new Error(t('error_failed'));
   }
   if (answer.ok && answer.data) return answer.data as T;
-  const { error, limit } = (answer.data ?? {}) as { error?: string; limit?: number };
-  throw new Error(t(`error_${error && ERRORS.has(error) ? error : 'failed'}`, { limit: limit ?? 0 }));
+  const { error, limit, paid } = (answer.data ?? {}) as { error?: string; limit?: number; paid?: number };
+  const Failure = error && LIMITS.has(error) ? LimitReached : Error;
+  throw new Failure(t(`error_${error && ERRORS.has(error) ? error : 'failed'}`, { limit: limit ?? 0, paid: paid ?? 0 }));
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : t('error_failed'));
@@ -48,6 +53,7 @@ const JanetTitle = () => (
 function AiCard({ email }: { email: EmailReadView }) {
   const [busy, setBusy] = useState<Job | null>(null);
   const [error, setError] = useState('');
+  const [atLimit, setAtLimit] = useState(false);
   const [truncated, setTruncated] = useState(false);
   const [summary, setSummary] = useState('');
   /** Who answered last: that provider got the email. */
@@ -73,6 +79,7 @@ function AiCard({ email }: { email: EmailReadView }) {
       setTruncated(read.truncated);
       await work(read.thread);
     } catch (failure) {
+      setAtLimit(failure instanceof LimitReached);
       setError(messageOf(failure));
     } finally {
       setBusy(null);
@@ -127,7 +134,7 @@ function AiCard({ email }: { email: EmailReadView }) {
             <Text size="xs" tone="muted">{t('draft_hint')}</Text>
           </Stack>
         )}
-        {error && <Alert>{error}</Alert>}
+        {error && <Alert tone={atLimit ? 'info' : 'danger'}>{error}</Alert>}
         {summary && <Stack gap={1}>{summary.split('\n').filter((line) => line.trim()).map((line, i) => <Text key={i}>{line}</Text>)}</Stack>}
         {meeting === null && <Text tone="muted">{t('no_meeting')}</Text>}
         {meeting && <MeetingForm proposal={meeting} onDone={() => setMeeting(undefined)} />}
@@ -301,14 +308,15 @@ function AddForm({ from, onCancel, onAdded }: { from: { name: string; email: str
 // ─── Panel ────────────────────────────────────────────────────
 
 /** For someone the admin allows, until they turn Janet on: what she does, who gets the email, and the button. */
-function WelcomeCard({ to, onChange }: { to: string[]; onChange: (status: JanetStatus) => void }) {
+function WelcomeCard({ status, onChange }: { status: JanetStatus; onChange: (status: JanetStatus) => void }) {
+  const { to = [], privacyUrl, termsUrl } = status;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const turnOn = async () => {
     setBusy(true);
     setError('');
     try {
-      onChange(await ask<JanetStatus>('turn-on', { to }));
+      onChange(await ask<JanetStatus>('turn-on', { to, adult: true }));
     } catch (failure) {
       setError(messageOf(failure));
     }
@@ -320,7 +328,14 @@ function WelcomeCard({ to, onChange }: { to: string[]; onChange: (status: JanetS
       <Stack gap={3}>
         <Text>{t('welcome')} {names ? t('welcome_sent', { names }) : t('welcome_own')}</Text>
         {error && <Alert>{error}</Alert>}
+        <Text size="xs">{t('turn_on_adult')}</Text>
         <Row><Button size="sm" busy={busy} onClick={turnOn}>{t('turn_on')}</Button></Row>
+        {(privacyUrl || termsUrl) && (
+          <Row gap={3}>
+            {privacyUrl && <Link href={`${privacyUrl}#ai`} className="text-xs">{t('privacy')}</Link>}
+            {termsUrl && <Link href={`${termsUrl}#ai`} className="text-xs">{t('terms')}</Link>}
+          </Row>
+        )}
         <Text size="xs" tone="muted">{t('turn_off_hint')}</Text>
       </Stack>
     </Card>
@@ -357,7 +372,7 @@ export function Panel({ email }: { email?: EmailReadView | null }) {
     <div className="p-3">
       <Stack gap={3}>
         {state.ai === 'ready' && <AiCard key={`ai-${email.id}`} email={email} />}
-        {state.ai === 'ask' && <WelcomeCard to={state.to ?? []} onChange={setState} />}
+        {state.ai === 'ask' && <WelcomeCard status={state} onChange={setState} />}
         {state.adminUrl && <AdminCard ai={state.ai} url={state.adminUrl} />}
         {state.twenty === 'ready' && from?.email && <TwentyCard key={`twenty-${email.id}`} from={from} />}
         {state.twenty === 'not_set_up' && <Card title={t('twenty_title')}><Text tone="muted">{t('twenty_not_set_up')}</Text></Card>}

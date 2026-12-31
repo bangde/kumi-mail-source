@@ -142,11 +142,11 @@ export function ProviderCountries({ name, by, value, suggested, onChange }: { na
 }
 
 /** A company's own countries, one by one. */
-export function CompanyCountries({ name, value, onChange }: { name: string; value: string[]; onChange: (value: string[]) => void }) {
+export function CompanyCountries({ name, legend = 'Countries it is registered in, run from or mostly owned from', value, onChange }: { name: string; legend?: string; value: string[]; onChange: (value: string[]) => void }) {
   const { open, button, id, toggle, close } = usePanel();
   return (
     <div className="space-y-2 text-sm">
-      <p className="text-foreground">Countries it is registered in, run from or mostly owned from</p>
+      <p className="text-foreground">{legend}</p>
       <div className="flex flex-wrap items-center gap-2">
         {[...value].sort(byName).map((code) => (
           <span key={code} className="inline-flex items-center gap-1.5 rounded-md bg-muted py-1 ps-2 pe-1 text-foreground">

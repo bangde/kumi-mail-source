@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
@@ -38,7 +38,7 @@ async function post(body: unknown, headers: Record<string, string> = {}) {
 /** Turns Janet on for the mailbox, for whoever the status names. */
 async function turnOn() {
   const { data } = await post({ action: 'status' });
-  return post({ action: 'turn-on', to: data.to });
+  return post({ action: 'turn-on', to: data.to, adult: true });
 }
 
 beforeEach(async () => {
@@ -159,8 +159,16 @@ describe('turning Janet on and off', () => {
     expect((await post({ action: 'status' })).data).toEqual({ ai: 'ask', twenty: 'ready', to: ['Anthropic'] });
     expect(await post({ action: 'summarise', thread })).toEqual({ status: 403, data: { error: 'not_turned_on' } });
     expect(provider.summarise).not.toHaveBeenCalled();
-    expect((await post({ action: 'turn-on', to: ['Anthropic'] })).data.ai).toBe('ready');
+    expect((await post({ action: 'turn-on', to: ['Anthropic'], adult: true })).data.ai).toBe('ready');
     expect((await post({ action: 'summarise', thread })).status).toBe(200);
+  });
+  it('needs the person to confirm that they are 18 or over, also after an older yes', async () => {
+    expect((await post({ action: 'turn-on', to: ['Anthropic'] })).status).toBe(400);
+    expect((await post({ action: 'status' })).data.ai).toBe('ask');
+    await turnOn();
+    const file = path.join(dir, 'state', 'kumi-ai-consent.json');
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll('"adult": true,', ''));
+    expect((await post({ action: 'status' })).data.ai).toBe('ask');
   });
   it('stops at once when turned off, for that mailbox only', async () => {
     await turnOn();
@@ -178,12 +186,12 @@ describe('turning Janet on and off', () => {
     expect((await post({ action: 'status' })).data).toMatchObject({ ai: 'ask', to: ['Anthropic', 'OpenAI'] });
     expect((await post({ action: 'summarise', thread })).status).toBe(403);
     // A page that still shows the old name is no yes to the new one.
-    expect((await post({ action: 'turn-on', to: ['Anthropic'] })).data.ai).toBe('ask');
+    expect((await post({ action: 'turn-on', to: ['Anthropic'], adult: true })).data.ai).toBe('ask');
     expect((await turnOn()).data.ai).toBe('ready');
   });
   it('can\'t be turned on where the admin has it off', async () => {
     vi.stubEnv('KUMI_ASSISTANT_AI', 'off');
-    expect((await post({ action: 'turn-on', to: ['Anthropic'] })).status).toBe(503);
+    expect((await post({ action: 'turn-on', to: ['Anthropic'], adult: true })).status).toBe(503);
     vi.stubEnv('KUMI_ASSISTANT_AI', '');
     expect((await post({ action: 'status' })).data.ai).toBe('ask');
   });
@@ -231,6 +239,43 @@ describe('the AI providers page decides', () => {
   it('is off, with Twenty still there, while the settings are damaged', async () => {
     writeFileSync(path.join(dir, 'kumi-ai.json'), '{ broken');
     expect((await post({ action: 'status' })).data).toEqual({ ai: 'off', twenty: 'ready' });
+  });
+});
+
+describe('a client\'s plan', () => {
+  const client = async (rule: object, more: object = {}) => {
+    const settings = defaultSettings();
+    await saveSettings({ ...settings, clientsOn: true, companies: [{ name: 'Acme', mailboxes: ['*@kumi.test'], countries: ['TH'], allowed: ['claude'], ...rule }], ...more });
+  };
+  const ask = () => post({ action: 'summarise', thread });
+  it('gives free months the lower limit, and names the higher one', async () => {
+    await client({ freeUntil: '2999-01-01' }, { limits: { free: 1, paid: 2 } });
+    expect((await ask()).status).toBe(200);
+    expect(await ask()).toEqual({ status: 429, data: { error: 'daily_limit_free', limit: 1, paid: 2 } });
+  });
+  it('counts as paying from the day after the last free one, with nothing to run', async () => {
+    await client({ freeUntil: '2020-01-01' }, { limits: { free: 0, paid: 1 }, freeBudget: 0 });
+    expect((await ask()).status).toBe(200);
+    expect((await ask()).data).toEqual({ error: 'daily_limit', limit: 1 });
+  });
+  it('may have a limit of its own, never above the server\'s', async () => {
+    await client({ dailyLimit: 5 }, { limits: { free: 1, paid: 1 } });
+    vi.stubEnv('KUMI_ASSISTANT_DAILY_LIMIT', '2');
+    expect((await ask()).status).toBe(200);
+    expect((await ask()).status).toBe(200);
+    expect((await ask()).data).toEqual({ error: 'daily_limit', limit: 2 });
+  });
+  it('stops only free clients at the monthly cap', async () => {
+    await client({ freeUntil: '2999-01-01' }, { freeBudget: 0 });
+    expect(await ask()).toEqual({ status: 429, data: { error: 'free_budget' } });
+    expect(provider.summarise).not.toHaveBeenCalled();
+    await client({}, { freeBudget: 0 });
+    expect((await ask()).status).toBe(200);
+  });
+  it('can leave Janet out', async () => {
+    await client({ on: false });
+    expect((await post({ action: 'status' })).data.ai).toBe('off');
+    expect((await ask()).status).toBe(503);
   });
 });
 

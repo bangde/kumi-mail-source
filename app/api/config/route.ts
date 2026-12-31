@@ -108,6 +108,8 @@ export async function GET(request: NextRequest) {
       accessibilityFeedbackUrl: httpOrMailtoOrEmpty(branded<string>('accessibilityFeedbackUrl', '')),
       helpUrl: httpUrlOrEmpty(branded<string>('helpUrl', '')),
       programPoliciesUrl: httpUrlOrEmpty(configManager.get<string>('programPoliciesUrl', '')),
+      davPublicUrl: httpUrlOrEmpty(configManager.get<string>('davPublicUrl', '')),
+      mailClientHost: configManager.get<string>('mailClientHost', '').trim(),
       easyReadUrl: httpUrlOrEmpty(branded<string>('easyReadUrl', '')),
       signLanguageUrl: httpUrlOrEmpty(branded<string>('signLanguageUrl', '')),
       accountManagementUrl: httpUrlOrPathOrEmpty(configManager.get<string>('accountManagementUrl', '')),

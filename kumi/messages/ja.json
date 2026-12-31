@@ -13,7 +13,8 @@
   },
   "settings": {
     "tabs": {
-      "files": "ドライブ"
+      "files": "ドライブ",
+      "phone": "アプリを入手"
     },
     "notifications": {
       "push": {
@@ -219,5 +220,55 @@
   },
   "kumi_drag": {
     "how": "スペースキーで項目をつかみ、矢印キーで動かします。もう一度スペースキーを押すと置き、Esc キーで取り消します。"
+  },
+  "pwa_install": {
+    "title": "{appName} アプリをインストール"
+  },
+  "kumi_phone": {
+    "title": "Kumi Mail アプリを入手",
+    "intro": "無料で、ストアからのダウンロードは不要です。パソコンでもスマートフォンでも、ほかのアプリと同じように開けます。",
+    "computer": "このパソコンで使う",
+    "computer_intro": "Windows、Mac、Linux に対応。専用のウィンドウとアイコンが付きます。",
+    "computer_done": "このパソコンには Kumi Mail アプリがすでに入っています。",
+    "chrome_menu": "右上のメニュー <menu></menu> をクリックします。",
+    "chrome_install": "<b>キャスト、保存、共有</b>を選び、<install>Kumi Mail をインストール</install>または<b>ページをアプリとしてインストール</b>を選んで確定します。",
+    "edge_menu": "右上の<more>設定など</more>をクリックします。",
+    "edge_install": "<b>その他のツール</b>、<b>アプリ</b>の順に選び、<install>Kumi Mail をインストール</install>または<b>このサイトをアプリとしてインストール</b>を選んで確定します。",
+    "safari_menu": "画面上部のメニューバーで<b>ファイル</b>、<b>Dockに追加</b>の順に選びます。",
+    "safari_add": "<b>追加</b>をクリックします。macOS Sonoma 以降が必要です。",
+    "other_browser": "Chrome か Edge、Mac では Safari でも <b>{address}</b> を開き、表示される手順に進んでください。",
+    "scan": "スマートフォンのカメラで読み取ってください",
+    "scan_next": "表示されたリンクをタップし、下のお使いの機種の手順に進んでください。",
+    "no_camera": "カメラがない場合は、スマートフォンのブラウザに <b>{address}</b> と入力してください。",
+    "qr_alt": "{address} を開く QR コード",
+    "iphone": "iPhone と iPad",
+    "android": "Android",
+    "iphone_open": "リンクを <b>Safari</b> で開きます。",
+    "iphone_share": "<share>共有</share>をタップします。見当たらない場合は、先に<more>その他</more>をタップします。",
+    "iphone_add": "<add>ホーム画面に追加</add>を選び、<b>追加</b>をタップします。",
+    "android_open": "リンクを <b>Chrome</b> で開きます。",
+    "android_menu": "右上のメニュー <menu></menu> をタップします。",
+    "android_add": "<install>アプリをインストール</install>または<b>ホーム画面に追加</b>をタップし、確定します。",
+    "sign_in": "ホーム画面から Kumi Mail を開いてログインします。",
+    "safe": "安全のため、QR コードは Kumi Mail を開くだけです。ログインにはご自分のパスワードが必要です。",
+    "page_title": "Kumi Mail アプリをインストール",
+    "page_intro": "1 分もかかりません。",
+    "in_app": "LINE など別のアプリの中でリンクが開きましたか？先に Safari か Chrome で開いてください。",
+    "install": "Kumi Mail アプリをインストール",
+    "i_use_android": "Android を使っています",
+    "i_use_iphone": "iPhone を使っています",
+    "open": "今はしない、Kumi Mail を開く"
+  },
+  "find_time": {
+    "directory_off": "Kumi Mail はこのサーバーで人を検索できないため、予定ありの時間は表示されません。",
+    "unknown_note": "Kumi Mail が予定ありの時間を確認できるのは、共有されたカレンダーだけです。これらの人については、空いているのか共有されていないのか区別できません。",
+    "unavailable": "このサーバーでは空き時間情報を利用できないため、Kumi Mail は時間を提案できません。"
+  },
+  "kumi_country_code": {
+    "country_code": "国番号",
+    "code": "国番号",
+    "none": "国番号なし",
+    "search": "国名または番号で検索",
+    "no_match": "国が見つかりません"
   }
 }

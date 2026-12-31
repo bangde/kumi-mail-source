@@ -38,6 +38,7 @@ import { FilterSettings } from '@/components/settings/filter-settings';
 import { AboutDataSettings, AboutSettings, TroubleshootingSettings } from '@/components/settings/about-data-settings';
 import { DesktopOsSettings } from '@/components/settings/desktop-os-settings';
 import { PrivacySettings } from '@/components/settings/privacy-settings';
+import { PhoneSettings } from '@/components/kumi/phone-settings';
 import { OfflineSettings } from '@/components/offline/offline-settings';
 import { IS_LITE } from '@/lib/lite';
 import { HelpLinks } from '@/components/layout/help-links';
@@ -717,6 +718,8 @@ export function SettingsApp({ linkSegments: routeSegments }: SettingsAppProps = 
     { id: 'privacy', label: tRoot(settingsTabLabelKey('privacy')), icon: SETTINGS_TAB_ICONS.privacy, group: 'top' },
     ...(supportsSharing ? [{ id: 'sharing' as Tab, label: tDelegates('tab'), icon: SETTINGS_TAB_ICONS.sharing, group: 'top' as TabGroup }] : []),
     { id: 'notifications', label: t('tabs.notifications'), icon: SETTINGS_TAB_ICONS.notifications, group: 'top' },
+    // Kumi Mail: how to install it on a phone or a computer (KUMI_CHANGES.md).
+    { id: 'phone', label: t('tabs.phone'), icon: SETTINGS_TAB_ICONS.phone, group: 'top' },
     { id: 'general', label: t('tabs.general'), icon: SETTINGS_TAB_ICONS.general, group: 'top' },
     // The desktop app's own page: tray, start at sign-in, windows, shortcuts, mail links.
     ...(inDesktopApp ? [{ id: 'desktop' as Tab, label: tRoot(settingsTabLabelKey('desktop')), icon: SETTINGS_TAB_ICONS.desktop, group: 'top' as TabGroup }] : []),
@@ -978,6 +981,7 @@ export function SettingsApp({ linkSegments: routeSegments }: SettingsAppProps = 
       {effectiveActiveTab === 'files_sync' && <DesktopFilesSettings />}
       {effectiveActiveTab === 'addons' && <AddonsSettings />}
       {effectiveActiveTab === 'privacy' && <PrivacySettings />}
+      {effectiveActiveTab === 'phone' && <PhoneSettings />}
       {effectiveActiveTab === 'offline' && <OfflineSettings />}
       {effectiveActiveTab === 'backup' && <AboutDataSettings />}
       {effectiveActiveTab === 'desktop' && <DesktopOsSettings />}

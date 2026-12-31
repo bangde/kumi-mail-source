@@ -11,6 +11,12 @@ vi.mock('@/hooks/use-media-query', async (importOriginal) => ({
   useIsDesktop: () => media.desktop,
 }));
 
+const links = vi.hoisted(() => ({ list: [] as { id: string; href: string; label: string }[] }));
+vi.mock('@/components/kumi/strings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/kumi/strings')>()),
+  useKumiLinks: () => links.list,
+}));
+
 const { PhoneHeaderActions, PhoneAppHeader } = await import('../phone-header-actions');
 const { ContactList } = await import('@/components/contacts/contact-list');
 const { ContextMenuItem } = await import('@/components/ui/context-menu');
@@ -18,6 +24,7 @@ const { ContextMenuItem } = await import('@/components/ui/context-menu');
 beforeEach(() => {
   media.mobile = true;
   media.desktop = false;
+  links.list = [];
 });
 
 describe('PhoneHeaderActions', () => {
@@ -27,6 +34,18 @@ describe('PhoneHeaderActions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'more' }));
     // Notifications and the command palette (both "title" as keys in tests).
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['title', 'title']);
+  });
+
+  it('has help under the notifications where the operator set it', () => {
+    links.list = [{ id: 'help', href: 'https://m.example/help?lang=en', label: 'Help' }];
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    render(<PhoneHeaderActions />);
+    fireEvent.click(screen.getByRole('button', { name: 'more' }));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['title', 'Help', 'title']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Help' }));
+    expect(open).toHaveBeenCalledWith('https://m.example/help?lang=en', '_blank', 'noopener,noreferrer');
+    expect(screen.queryByRole('menu')).toBeNull();
+    open.mockRestore();
   });
 
   it('opens the command palette from the menu', () => {

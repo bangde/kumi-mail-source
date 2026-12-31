@@ -4,17 +4,18 @@
 // desktop. Kumi-owned file: the apps only mount it. See KUMI_CHANGES.md.
 // What the rail offered is all here: the apps as tabs, the rest (tasks, plugin
 // pages, custom apps, shortcuts, admin) in the ⋮ menu, then notifications,
-// settings and the account.
+// help, settings and the account.
 
 import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { useShallow } from "zustand/react/shallow";
 import {
-  Accessibility, Calendar, Filter, Folder, Keyboard, ListCheck, Mail, MoreVertical, Plus, Puzzle,
+  Accessibility, Calendar, Filter, Folder, HelpCircle, Keyboard, ListCheck, Mail, MoreVertical, Plus, Puzzle,
   Settings, Shield, Users,
 } from "@/components/icons";
 import { NamedIcon } from "@/components/icons/use-named-icon";
 import { openAccessibilityPanel } from "@/components/accessibility/accessibility-quick-panel";
+import { useKumiLinks } from "@/components/kumi/strings";
 import { AccountSwitcher } from "@/components/layout/account-switcher";
 import { useSidebarAppBadges } from "@/components/layout/sidebar-app-badge";
 import { SidebarAppIcon } from "@/components/layout/sidebar-app-icon";
@@ -83,6 +84,8 @@ function Bar({
   const t = useTranslations("sidebar");
   const tShell = useTranslations("shell");
   const tSearch = useTranslations("advanced_search");
+  const tHelp = useTranslations("help_links");
+  const help = useKumiLinks().find((link) => link.id === "help");
   const pathname = usePathname();
   const router = useRouter();
   const { appName, appLogoLightUrl, appLogoDarkUrl } = useConfig();
@@ -215,6 +218,19 @@ function Bar({
       <div className="kumi-tools">
         <PluginActions surface="top-bar-actions" context={TOP_BAR_CONTEXT} compact className="shrink-0 flex-nowrap" />
         <NotificationBell placement="below" className="kumi-tool" />
+        {help && (
+          <a
+            href={help.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="kumi-tool"
+            title={help.label}
+            aria-label={`${help.label} (${tHelp("new_tab")})`}
+            data-testid="kumi-help"
+          >
+            <HelpCircle className="w-5 h-5" />
+          </a>
+        )}
         <Link
           href="/settings"
           onClick={follow}

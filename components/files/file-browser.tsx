@@ -64,6 +64,7 @@ import { toast } from "@/stores/toast-store";
 import { ShareCollectionDialog } from "@/components/settings/share-collection-dialog";
 import type { IJMAPClient } from "@/lib/jmap/client-interface";
 import type { FileNodeRights } from "@/lib/jmap/types";
+import type { StorageQuota } from "@/lib/quota";
 import type { FileResourceView } from "@/lib/plugin-types";
 import { isAppShortcutBlocked, isArrowKeyWidgetTarget } from "@/lib/keyboard";
 import { isSingleKeyShortcutOff } from "@/lib/single-key-shortcuts";
@@ -175,6 +176,8 @@ interface FileBrowserProps {
   ownAccountId?: string | null;
   /** True when the server supports JMAP Sharing (principals); gates the Share action. */
   sharingEnabled?: boolean;
+  /** Kumi Mail: storage used, at the foot of the folders. */
+  storage?: StorageQuota | null;
   /** Add/update/remove a principal's share on a node. Set null rights to revoke. */
   onShare?: (id: string, principalId: string, rights: FileNodeRights | null) => Promise<void>;
   /** A file with no preview and no editor: shows its icon, size and Download (pim-16). Left out: it downloads. */
@@ -269,6 +272,7 @@ export function FileBrowser({
   client,
   ownAccountId,
   sharingEnabled,
+  storage,
   onShare,
   onShowFileInfo,
   canOpenInApp,
@@ -1235,6 +1239,7 @@ export function FileBrowser({
       onOpenTrash={fromDrawer(() => onNavigate(TRASH_PATH, TRASH_LOCATION))}
       onEmptyTrash={emptyTrash ? fromDrawer(emptyTrash) : undefined}
       onDropToTrash={(names) => deleteNames(names)}
+      storage={storage}
     />
   );
 

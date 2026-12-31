@@ -7,7 +7,8 @@
   },
   "settings": {
     "tabs": {
-      "files": "云端硬盘"
+      "files": "云端硬盘",
+      "phone": "获取应用"
     },
     "appearance": {
       "all_mail": {
@@ -82,5 +83,55 @@
   },
   "kumi_drag": {
     "how": "按空格键拿起项目。拖动时使用方向键移动。再按空格键放到新位置，或按 Esc 键取消。"
+  },
+  "pwa_install": {
+    "title": "安装 {appName} 应用"
+  },
+  "kumi_phone": {
+    "title": "获取 Kumi Mail 应用",
+    "intro": "免费，无需从应用商店下载。在电脑和手机上都能像其他应用一样打开。",
+    "computer": "在这台电脑上",
+    "computer_intro": "适用于 Windows、Mac 和 Linux。它有自己的窗口和图标。",
+    "computer_done": "这台电脑上已有 Kumi Mail 应用。",
+    "chrome_menu": "点击右上角的菜单 <menu></menu>。",
+    "chrome_install": "选择<b>投放、保存和分享</b>，再选择<install>安装 Kumi Mail</install>或<b>将网页安装为应用</b>，然后确认。",
+    "edge_menu": "点击右上角的<more>设置及其他</more>。",
+    "edge_install": "依次选择<b>更多工具</b>、<b>应用</b>，再选择<install>安装 Kumi Mail</install>或<b>将此站点安装为应用</b>，然后确认。",
+    "safari_menu": "在屏幕顶部的菜单栏中，选择<b>文件</b>，再选择<b>添加到程序坞</b>。",
+    "safari_add": "点击<b>添加</b>。需要 macOS Sonoma 或更高版本。",
+    "other_browser": "请在 Chrome 或 Edge 中打开 <b>{address}</b>，Mac 上也可以用 Safari，然后按照那里的步骤操作。",
+    "scan": "用手机相机扫描",
+    "scan_next": "点按出现的链接，然后按照下方适合您手机的步骤操作。",
+    "no_camera": "没有相机？请在手机浏览器中输入 <b>{address}</b>。",
+    "qr_alt": "打开 {address} 的二维码",
+    "iphone": "iPhone 和 iPad",
+    "android": "Android",
+    "iphone_open": "在 <b>Safari</b> 中打开链接。",
+    "iphone_share": "点按<share>共享</share>。如果看不到，请先点按<more>更多</more>。",
+    "iphone_add": "选择<add>添加到主屏幕</add>，然后点按<b>添加</b>。",
+    "android_open": "在 <b>Chrome</b> 中打开链接。",
+    "android_menu": "点按右上角的菜单 <menu></menu>。",
+    "android_add": "点按<install>安装应用</install>或<b>添加到主屏幕</b>，然后确认。",
+    "sign_in": "从主屏幕打开 Kumi Mail 并登录。",
+    "safe": "为了您的安全，二维码只会打开 Kumi Mail。您仍需使用自己的密码登录。",
+    "page_title": "安装 Kumi Mail 应用",
+    "page_intro": "不到一分钟即可完成。",
+    "in_app": "链接是在 LINE 等其他应用中打开的吗？请先在 Safari 或 Chrome 中打开。",
+    "install": "安装 Kumi Mail 应用",
+    "i_use_android": "我用 Android",
+    "i_use_iphone": "我用 iPhone",
+    "open": "暂时不用，打开 Kumi Mail"
+  },
+  "find_time": {
+    "directory_off": "Kumi Mail 无法在此服务器上查找用户，因此不显示他们的忙碌时间。",
+    "unknown_note": "Kumi Mail 只能看到与你共享的日历中的忙碌时间。对这些人，它无法区分有空和未共享。",
+    "unavailable": "此服务器不提供忙闲信息，Kumi Mail 无法建议时间。"
+  },
+  "kumi_country_code": {
+    "country_code": "国家/地区代码",
+    "code": "区号",
+    "none": "无国家/地区代码",
+    "search": "搜索国家/地区或代码",
+    "no_match": "未找到国家/地区"
   }
 }

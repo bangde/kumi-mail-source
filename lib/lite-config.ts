@@ -108,6 +108,8 @@ export function applyLiteConfig(raw: unknown, defaults?: { jmapServerUrl?: strin
     accessibilityFeedbackUrl: httpOrMailtoOrEmpty(input.accessibilityFeedbackUrl),
     helpUrl: httpUrlOrEmpty(input.helpUrl),
     programPoliciesUrl: httpUrlOrEmpty(input.programPoliciesUrl),
+    davPublicUrl: httpUrlOrEmpty(input.davPublicUrl),
+    mailClientHost: str(input.mailClientHost, ''),
     easyReadUrl: httpUrlOrEmpty(input.easyReadUrl),
     signLanguageUrl: httpUrlOrEmpty(input.signLanguageUrl),
     // Lite has no Security tab: this links to the server's own page for it (#1570).
