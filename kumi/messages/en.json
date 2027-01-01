@@ -151,5 +151,12 @@
     "copy": "Copy",
     "copied": "Copied",
     "keep": "Keep it in your password manager, or write it down. We can’t show it again later."
+  },
+  "kumi_two_step": {
+    "each_time": "Each change here needs your password and, when two-step sign-in is on, a code from your app.",
+    "show": "Show my app passwords",
+    "list_error": "Your app passwords could not be shown. Try again.",
+    "wrong": "Your password or the code is wrong. Codes change every 30 seconds: type the one your app shows now.",
+    "too_many": "Too many tries. Wait a few minutes, then try again."
   }
 }

@@ -121,12 +121,58 @@ describe('AccountSecuritySettings without a right to the account settings', () =
     useAccountSecurityStore.setState({ isStalwart: false, disableTotp: disable });
     render(<AccountSecuritySettings />);
     fireEvent.click(screen.getByRole('button', { name: 'totp.disable' }));
-    fireEvent.change(screen.getByLabelText('password.current'), { target: { value: 'pw' } });
-    fireEvent.change(screen.getByLabelText('totp.verification_code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getAllByLabelText('password.current').at(-1)!, { target: { value: 'pw' } });
+    fireEvent.change(screen.getAllByLabelText('totp.verification_code').at(-1)!, { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: 'totp.disable' }));
     await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith('totp.disabled'));
     expect(disable).toHaveBeenCalledWith('pw', '123456');
     expect(screen.queryByRole('button', { name: 'totp.disable' })).toBeNull();
+  });
+
+  it('lets it change the password with a code', async () => {
+    signIn('oauth', false);
+    const change = vi.fn(async () => {});
+    useAccountSecurityStore.setState({ isStalwart: false, changePassword: change });
+    useAuthStore.setState({ logout: vi.fn(async () => {}) });
+    render(<AccountSecuritySettings />);
+    fireEvent.change(screen.getByLabelText('password.current'), { target: { value: 'pw' } });
+    fireEvent.change(screen.getByLabelText('totp.verification_code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('password.new'), { target: { value: 'new-password-1' } });
+    fireEvent.change(screen.getByLabelText('password.confirm'), { target: { value: 'new-password-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'password.submit' }));
+    await waitFor(() => expect(change).toHaveBeenCalledWith('pw', 'new-password-1', '123456'));
+    expect(screen.queryByText('not_available')).toBeNull();
+  });
+
+  it('lets it make an app password, and remove it with a new code', async () => {
+    signIn('oauth', false);
+    const withCode = vi.fn()
+      .mockRejectedValueOnce(new Error('invalid_credentials'))
+      .mockImplementation(async () => {
+        useAccountSecurityStore.setState({ appPasswords: [{ id: 'b', description: 'Phone', createdAt: null, expiresAt: null, allowedIps: [] }] });
+        return { secret: 'app_x', listed: true };
+      });
+    useAccountSecurityStore.setState({ isStalwart: false, appPasswords: [], appPasswordsWithCode: withCode });
+    render(<AccountSecuritySettings />);
+    const type = (code: string) => {
+      fireEvent.change(screen.getAllByLabelText('password.current').at(-1)!, { target: { value: 'pw' } });
+      fireEvent.change(screen.getAllByLabelText('totp.verification_code').at(-1)!, { target: { value: code } });
+    };
+    fireEvent.click(screen.getByRole('button', { name: 'app_passwords.new' }));
+    fireEvent.change(screen.getByLabelText('app_passwords.name_label'), { target: { value: 'Phone' } });
+    type('000000');
+    fireEvent.click(screen.getByRole('button', { name: 'app_passwords.create' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('wrong');
+
+    type('123456');
+    fireEvent.click(screen.getByRole('button', { name: 'app_passwords.create' }));
+    expect(await screen.findByText('app_x')).toBeInTheDocument();
+    expect(withCode).toHaveBeenLastCalledWith('pw', '123456', { change: 'create-app-password', description: 'Phone' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'delete' }));
+    type('654321');
+    fireEvent.click(screen.getAllByRole('button', { name: 'delete' }).at(-1)!);
+    await waitFor(() => expect(withCode).toHaveBeenLastCalledWith('pw', '654321', { change: 'remove-app-password', id: 'b' }));
   });
 
   it('offers that to no provider sign-in', () => {

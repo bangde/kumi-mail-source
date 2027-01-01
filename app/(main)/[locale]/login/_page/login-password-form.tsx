@@ -1,7 +1,7 @@
 "use client";
 
 // Kumi Mail two-step sign-in (KUMI_CHANGES.md)
-import { KumiConfirmLine, KumiEmailStepNote, KumiLoginActions, useFocusOnStep, type KumiLoginStep } from "@/components/kumi/kumi-login";
+import { KumiConfirmLine, KumiCreateAccount, KumiEmailStepNote, KumiLoginActions, useFocusOnStep, type KumiLoginStep } from "@/components/kumi/kumi-login";
 import { AlertCircle, Loader2, LogIn } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { LoginServerField } from "@/components/auth/login-server-field";
@@ -111,6 +111,7 @@ export function LoginPasswordForm({ page, actions, kumiStep, onKumiNext }: Login
           {submitButton}
         </KumiLoginActions>
       ) : submitButton}
+      {kumiEmailStep && <KumiCreateAccount />}
 
       {(oauthMetadata || liteSsoOffered || otherOAuthServers(page).length > 0) && (
         <>

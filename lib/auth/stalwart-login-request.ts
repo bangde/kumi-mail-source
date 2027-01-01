@@ -9,6 +9,14 @@
  * It refuses a body without `query` ("JSON deserialization failed").
  */
 
+/** The user's own mail, contacts, calendars and files. */
+export const STALWART_DATA_SCOPES = [
+  'urn:ietf:params:oauth:scope:mail',
+  'urn:ietf:params:oauth:scope:contacts',
+  'urn:ietf:params:oauth:scope:calendars',
+  'urn:ietf:params:oauth:scope:files',
+].join(' ');
+
 /**
  * The data scopes Stalwart grants per client. A token issued to a client
  * Stalwart doesn't treat as first-party reaches only what these name (no
@@ -17,10 +25,7 @@
 export const STALWART_LOGIN_SCOPE = [
   'openid',
   'offline_access',
-  'urn:ietf:params:oauth:scope:mail',
-  'urn:ietf:params:oauth:scope:contacts',
-  'urn:ietf:params:oauth:scope:calendars',
-  'urn:ietf:params:oauth:scope:files',
+  STALWART_DATA_SCOPES,
 ].join(' ');
 
 /**

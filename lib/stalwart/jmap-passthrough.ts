@@ -88,29 +88,46 @@ export async function stalwartJmap(
   return responses;
 }
 
-/**
- * Turn two-step sign-in off with the password and code the user just typed,
- * for a session the mail server doesn't let change it. `serverUrl` and
- * `username` name the account they belong to: the server refuses when the
- * slot holds another one by now. Rejects with the answer's error code.
- */
-export async function turnOffTwoStepWithCode({ slot, ...body }: {
+/** The account on screen and what the user just typed; the server refuses when the slot holds another account by now. */
+export interface TypedSignIn {
   slot: number;
   accountId: string;
   serverUrl: string;
   username: string;
   password: string;
   code: string;
-}): Promise<void> {
+}
+
+/** Rejects with the mail server's own reason (`detail`), or else the answer's error code. */
+async function postTypedCode(route: string, { slot, ...signIn }: TypedSignIn, change: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   if (IS_LITE) throw buildError('Not available in the static build', 404);
-  const response = await apiFetch('/api/account/stalwart/turn-off-two-step', {
+  const response = await apiFetch(`/api/account/stalwart/${route}`, {
     method: 'POST',
     headers: { 'X-JMAP-Cookie-Slot': String(slot), 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...change, ...signIn }),
   });
-  if (response.ok) return;
-  const answer = await response.json().catch(() => null) as { error?: string } | null;
-  throw buildError(answer?.error || `HTTP ${response.status}`, response.status);
+  const answer = await response.json().catch(() => null) as (Record<string, unknown> & { error?: string; detail?: string }) | null;
+  if (!response.ok) throw buildError(answer?.detail || answer?.error || `HTTP ${response.status}`, response.status);
+  return answer ?? {};
+}
+
+/** Turn two-step sign-in off, for a session the mail server doesn't let change it. */
+export async function turnOffTwoStepWithCode(signIn: TypedSignIn): Promise<void> {
+  await postTypedCode('turn-off-two-step', signIn);
+}
+
+export type ChangeWithCode =
+  | { change: 'password'; newPassword: string }
+  | { change: 'list-app-passwords' }
+  | { change: 'create-app-password'; description: string }
+  | { change: 'remove-app-password'; id: string };
+
+/** The same for the password and the app passwords. `appPasswords` is null when they could not be listed after the change. */
+export async function changeWithCode(signIn: TypedSignIn, change: ChangeWithCode): Promise<{
+  created?: { id: string; secret: string };
+  appPasswords?: Array<Record<string, unknown>> | null;
+}> {
+  return postTypedCode('with-code', signIn, change);
 }
 
 export function requireResult<T = Record<string, unknown>>(

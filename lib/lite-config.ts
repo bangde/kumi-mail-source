@@ -108,6 +108,7 @@ export function applyLiteConfig(raw: unknown, defaults?: { jmapServerUrl?: strin
     accessibilityFeedbackUrl: httpOrMailtoOrEmpty(input.accessibilityFeedbackUrl),
     helpUrl: httpUrlOrEmpty(input.helpUrl),
     programPoliciesUrl: httpUrlOrEmpty(input.programPoliciesUrl),
+    signupUrl: httpUrlOrEmpty(input.signupUrl),
     davPublicUrl: httpUrlOrEmpty(input.davPublicUrl),
     mailClientHost: str(input.mailClientHost, ''),
     easyReadUrl: httpUrlOrEmpty(input.easyReadUrl),

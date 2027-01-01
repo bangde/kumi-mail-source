@@ -3,7 +3,8 @@ import { registerAccountStore } from '@/lib/account-state-manager';
 import { debug } from '@/lib/debug';
 import { useAccountStore } from '@/stores/account-store';
 import { useAuthStore } from '@/stores/auth-store';
-import { stalwartJmap, requireResult, turnOffTwoStepWithCode } from '@/lib/stalwart/jmap-passthrough';
+import { stalwartJmap, requireResult, turnOffTwoStepWithCode, changeWithCode, type ChangeWithCode, type TypedSignIn } from '@/lib/stalwart/jmap-passthrough';
+import { createCredentialWithin, type CredentialSetResult } from '@/lib/stalwart/app-password-grant';
 import type { JmapInvocation as JmapMethodCall, JmapInvocation as JmapMethodResponse } from '@/lib/stalwart/jmap-api';
 import { isStalwartJmapPassthroughEnabled } from '@/lib/stalwart/principal';
 import { getManagementCapability } from '@/lib/stalwart/management-capability';
@@ -96,6 +97,13 @@ interface AccountSecurityState {
   createAppPassword: (input: AppCredentialInput) => Promise<{ id: string; secret: string }>;
   removeAppPassword: (id: string) => Promise<void>;
 
+  /**
+   * Lists, creates or removes app passwords for a session with two-step sign-in
+   * on, which has no right to them: signs in once with what the user typed.
+   */
+  appPasswordsWithCode: (password: string, code: string, change: Exclude<ChangeWithCode, { change: 'password' }>) =>
+    Promise<{ secret: string | null; listed: boolean }>;
+
   createApiKey: (input: AppCredentialInput) => Promise<{ id: string; secret: string }>;
   removeApiKey: (id: string) => Promise<void>;
 
@@ -150,27 +158,27 @@ function isForbiddenError(error: unknown): boolean {
 }
 
 /**
- * Whether the session itself may not turn two-step sign-in off: a password
+ * Whether the session itself may not change how the account signs in: a password
  * session once it is on (402), or tokens without a right to the settings.
  */
-function sessionCannotTurnOffTotp(error: unknown): boolean {
+function sessionCannotChangeSignIn(error: unknown): boolean {
   const { status, methodError } = error as { status?: number; methodError?: { type?: string } };
   return status === 402 || methodError?.type === 'forbidden';
 }
 
-/** Turns two-step sign-in off with the typed password and code, for the account on screen. */
-async function turnOffTotpWithCode(password: string, code: string): Promise<void> {
+/** The account on screen with the password and code typed for it. */
+function typedSignIn(password: string, code: string): TypedSignIn {
   const { client, activeAccountId } = useAuthStore.getState();
   const account = activeAccountId ? useAccountStore.getState().getAccountById(activeAccountId) : undefined;
   if (!client || !account) throw new Error('Not authenticated');
-  await turnOffTwoStepWithCode({
+  return {
     slot: account.cookieSlot,
     accountId: client.getAccountId(),
     serverUrl: account.serverUrl,
     username: account.username,
     password,
-    code,
-  });
+    code: code.trim(),
+  };
 }
 
 function credentialFromResult(raw: Record<string, unknown>): AppPasswordInfo {
@@ -219,17 +227,6 @@ function buildCreateBody(input: AppCredentialInput): Record<string, unknown> {
 }
 
 /**
- * The permissions Stalwart names when it refuses a credential, from its
- * "You are not authorized to grant permissions: a, b, c and 3 more". Null for
- * any other refusal.
- */
-function refusedGrantPermissions(description: string | undefined): string[] | null {
-  const match = /^You are not authorized to grant permissions: (.+)$/.exec(description ?? '');
-  if (!match) return null;
-  return match[1].replace(/ and \d+ more$/, '').split(', ').map((name) => name.trim()).filter(Boolean);
-}
-
-/**
  * Rounds of leaving out what the server refused. Stalwart names up to five
  * per answer; a session that lacks more than this many is not one to make
  * credentials from.
@@ -251,44 +248,16 @@ async function createCredential(
   set({ isSaving: true, error: null });
   try {
     const { accountId, request, isCurrent } = getManagementContext();
-    const tmpId = 'new';
-    // Without `permissions` the credential gets all of the account's. A
-    // session that holds less (an OAuth sign-in without Stalwart's "full"
-    // scope) may not grant that, so leave out what the server names as
-    // refused and ask again (Stalwart's `Disable`).
-    const leftOut: Record<string, true> = {};
-    let created: { id: string; secret: string } | undefined;
-    for (let round = 0; !created; round++) {
-      const body = buildCreateBody(input);
-      if (round > 0) body.permissions = { '@type': 'Disable', permissions: { ...leftOut } };
-      const responses = await request([
-        [method, { accountId, create: { [tmpId]: body } }, '0'],
-      ]);
-      const result = requireResult<{
-        created?: Record<string, { id: string; secret: string; createdAt?: string }>;
-        notCreated?: Record<string, { type: string; description?: string }>;
-      }>(responses, method);
-
-      const notCreated = result.notCreated?.[tmpId];
-      if (notCreated) {
-        const refused = notCreated.type === 'forbidden' && round < MAX_GRANT_ROUNDS
-          ? refusedGrantPermissions(notCreated.description)?.filter((name) => !leftOut[name])
-          : null;
-        if (!refused?.length) throw new Error(notCreated.description || notCreated.type || fallbackError);
-        for (const name of refused) leftOut[name] = true;
-        continue;
-      }
-      created = result.created?.[tmpId];
-      if (!created) break;
-    }
-    if (!created?.id || !created.secret) {
-      throw new Error(`Server did not return created credential`);
-    }
+    const created = await createCredentialWithin(
+      async (create) => requireResult<CredentialSetResult>(await request([[method, { accountId, create }, '0']]), method),
+      buildCreateBody(input),
+      { maxRounds: MAX_GRANT_ROUNDS, fallbackError },
+    );
     onCreated?.();
 
     if (isCurrent()) await get().fetchAuthInfo();
     set({ isSaving: false });
-    return { id: created.id, secret: created.secret };
+    return created;
   } catch (error) {
     set({
       isSaving: false,
@@ -643,24 +612,38 @@ export const useAccountSecurityStore = create<AccountSecurityState>()((set, get)
     const set = setWhileCurrent();
     set({ isSaving: true, error: null });
     try {
-      const { accountId, request, isCurrent } = getManagementContext();
-      const responses = await request([
-        [
-          'x:AccountPassword/set',
-          {
-            accountId,
-            update: {
-              singleton: {
-                currentSecret: currentPassword,
-                secret: newPassword,
-                ...otpCodePatch(otpCode),
+      const client = useAuthStore.getState().client;
+      const epoch = currentStoreEpoch();
+      const isCurrent = () => currentStoreEpoch() === epoch && useAuthStore.getState().client === client;
+      const withCode = () => changeWithCode(typedSignIn(currentPassword, otpCode ?? ''), { change: 'password', newPassword });
+      if (client && !getManagementCapability(client)) {
+        await withCode();
+      } else {
+        const { accountId, request } = getManagementContext();
+        try {
+          const responses = await request([
+            [
+              'x:AccountPassword/set',
+              {
+                accountId,
+                update: {
+                  singleton: {
+                    currentSecret: currentPassword,
+                    secret: newPassword,
+                    ...otpCodePatch(otpCode),
+                  },
+                },
               },
-            },
-          },
-          '0',
-        ],
-      ]);
-      requireAccountPasswordUpdate(responses, 'Failed to change password');
+              '0',
+            ],
+          ]);
+          requireAccountPasswordUpdate(responses, 'Failed to change password');
+        } catch (error) {
+          // What was typed belongs to the account this started on.
+          if (!otpCode?.trim() || !sessionCannotChangeSignIn(error) || !isCurrent()) throw error;
+          await withCode();
+        }
+      }
       void accountSecurityHooks.onPasswordChange.emit({});
       // The session still authenticates with the old password; switch it over
       // so the next request does not bounce the user to the login page.
@@ -736,7 +719,11 @@ export const useAccountSecurityStore = create<AccountSecurityState>()((set, get)
         goesOn = false;
         debug.warn('auth', 'Two-step sign-in is on, but the session could not go over to tokens:', error);
       }
-      set({ otpEnabled: true, isSaving: false });
+      // Those tokens may not change these settings; the page then asks for the code each time.
+      const lostRight = goesOn && isCurrent() && useAuthStore.getState().authMode === 'oauth'
+        && await request([['x:AccountPassword/get', { accountId, ids: ['singleton'] }, '0']])
+          .then(() => false, (error: unknown) => sessionCannotChangeSignIn(error));
+      set({ otpEnabled: true, isSaving: false, ...(lostRight ? { isStalwart: false, appPasswords: [] } : {}) });
       return goesOn;
     } catch (error) {
       set({
@@ -754,7 +741,7 @@ export const useAccountSecurityStore = create<AccountSecurityState>()((set, get)
       const code = otpCode?.trim();
       const client = useAuthStore.getState().client;
       if (code && client && !getManagementCapability(client)) {
-        await turnOffTotpWithCode(currentPassword, code);
+        await turnOffTwoStepWithCode(typedSignIn(currentPassword, code));
       } else {
         const { accountId, request, isCurrent } = getManagementContext();
         try {
@@ -776,8 +763,8 @@ export const useAccountSecurityStore = create<AccountSecurityState>()((set, get)
           requireAccountPasswordUpdate(responses, 'Failed to disable TOTP');
         } catch (error) {
           // What was typed belongs to the account this started on.
-          if (!code || !sessionCannotTurnOffTotp(error) || !isCurrent()) throw error;
-          await turnOffTotpWithCode(currentPassword, code);
+          if (!code || !sessionCannotChangeSignIn(error) || !isCurrent()) throw error;
+          await turnOffTwoStepWithCode(typedSignIn(currentPassword, code));
         }
       }
       void accountSecurityHooks.onTotpChange.emit({ enabled: false });
@@ -794,6 +781,22 @@ export const useAccountSecurityStore = create<AccountSecurityState>()((set, get)
   createAppPassword: async (input) => {
     return createCredential(get, 'x:AppPassword/set', input, 'Failed to create app password',
       () => void accountSecurityHooks.onAppPasswordChange.emit({ change: 'created' }));
+  },
+
+  appPasswordsWithCode: async (password, code, change) => {
+    const set = setWhileCurrent();
+    set({ isSaving: true, error: null });
+    try {
+      const answer = await changeWithCode(typedSignIn(password, code), change);
+      if (change.change === 'create-app-password') void accountSecurityHooks.onAppPasswordChange.emit({ change: 'created' });
+      if (change.change === 'remove-app-password') void accountSecurityHooks.onAppPasswordChange.emit({ change: 'removed' });
+      set({ isSaving: false, ...(answer.appPasswords ? { appPasswords: answer.appPasswords.map(credentialFromResult) } : {}) });
+      return { secret: answer.created?.secret ?? null, listed: !!answer.appPasswords };
+    } catch (error) {
+      // The section says it beside the fields.
+      set({ isSaving: false });
+      throw error;
+    }
   },
 
   removeAppPassword: async (id) => {

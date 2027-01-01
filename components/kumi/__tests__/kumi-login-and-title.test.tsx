@@ -17,12 +17,13 @@ vi.mock('@/i18n/navigation', () => ({
   usePathname: () => '/login',
   Link: ({ children }: { children: React.ReactNode }) => children,
 }));
+const signup = vi.hoisted(() => ({ url: '' }));
 vi.mock('@/hooks/use-config', () => ({
   useConfig: () => ({
     appName: 'Kumi Mail', isLoading: false, error: null,
     jmapServerUrl: 'https://mail.kumi.test', jmapServers: [], jmapServerAutoPickByDomain: false,
     oauthEnabled: false, oauthOnly: false, allowCustomJmapEndpoint: false,
-    loginShowHeading: true, loginShowSubtitle: true,
+    loginShowHeading: true, loginShowSubtitle: true, signupUrl: signup.url,
   }),
 }));
 
@@ -59,6 +60,21 @@ describe('Kumi two-step sign-in', () => {
     await waitFor(() => expect(document.activeElement).toBe(password));
     expect(document.querySelector('[data-testid="login-submit"]')).not.toBeNull();
     expect(document.body.textContent).toContain('dana@kumi.test');
+  }, 30_000);
+
+  it('leads to the sign-up from the address step, only when there is one', async () => {
+    const link = () => document.querySelector('.kumi-login-new a');
+    const { unmount } = render(<LoginPage />);
+    await waitFor(() => expect(document.querySelector('[data-testid="kumi-login-next"]')).not.toBeNull(), { timeout: 10000 });
+    expect(link()).toBeNull();
+    unmount();
+    signup.url = 'https://start.kumi.test';
+    render(<LoginPage />);
+    await waitFor(() => expect(link()).toHaveAttribute('href', 'https://start.kumi.test'), { timeout: 10000 });
+    expect(link()).toHaveTextContent('Create account');
+    fireEvent.change(document.getElementById('username')!, { target: { value: 'dana@kumi.test' } });
+    fireEvent.click(document.querySelector('[data-testid="kumi-login-next"]')!);
+    await waitFor(() => expect(link()).toBeNull());
   }, 30_000);
 });
 

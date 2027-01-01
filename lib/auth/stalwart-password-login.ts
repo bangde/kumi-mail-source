@@ -7,6 +7,7 @@ import { discoveredStalwartFloor } from '@/lib/oauth/stalwart-floor';
 import { forwardedClientHeaders } from '@/lib/auth/client-address';
 import { loggableError } from '@/lib/oauth/answer-summary';
 import {
+  STALWART_DATA_SCOPES,
   STALWART_LOOPBACK_REDIRECT_URI,
   STALWART_SECURITY_SCOPE,
   readStalwartLoginResponse,
@@ -453,16 +454,20 @@ export type StalwartSecurityLoginResult =
  * code the user just typed. It gets a client and a token of its own that reach
  * nothing but those settings, so the session's token needs no right to them.
  * The caller revokes it once the change is made and stores nothing of it.
+ * `dataScopes` adds the user's own data, for an app password made with it: that
+ * can't do more than the sign-in that makes it.
  */
 export async function stalwartSecurityLogin(
   login: Pick<StalwartPasswordLoginOptions, 'serverUrl' | 'username' | 'password' | 'totp' | 'trusted' | 'clientIp' | 'extraHeaders'>,
+  { dataScopes = false }: { dataScopes?: boolean } = {},
 ): Promise<StalwartSecurityLoginResult> {
+  const scope = dataScopes ? `${STALWART_SECURITY_SCOPE} ${STALWART_DATA_SCOPES}` : STALWART_SECURITY_SCOPE;
   const base = withoutTrailingSlashes(login.serverUrl);
   const upstreamFetch = upstreamFetchFor(login.trusted);
-  const client = await registerPublicClient(base, upstreamFetch, STALWART_SECURITY_SCOPE);
+  const client = await registerPublicClient(base, upstreamFetch, scope);
   if (!client) return { ok: false, error: 'login_rejected' };
 
-  const opts = { ...login, clientId: client.clientId, redirectUri: STALWART_LOOPBACK_REDIRECT_URI, scope: STALWART_SECURITY_SCOPE };
+  const opts = { ...login, clientId: client.clientId, redirectUri: STALWART_LOOPBACK_REDIRECT_URI, scope };
   // No `redirectUri` on the client: that marks the default one, which always asks for the session's scope.
   const oneOff: LoginClient = { clientId: client.clientId };
   const verifier = generateCodeVerifierServer();

@@ -409,6 +409,7 @@ export const CONFIG_ENV_MAP: Record<string, { envVar?: string; fileEnvVar?: stri
   helpUrl: { envVar: 'HELP_URL', type: 'url', defaultValue: '' },
   // Kumi: the rules for using the mailbox, linked beside Help, Privacy and Terms.
   programPoliciesUrl: { envVar: 'PROGRAM_POLICIES_URL', type: 'url', defaultValue: '' },
+  signupUrl: { envVar: 'SIGNUP_URL', type: 'url', defaultValue: '' },
   // Kumi: the addresses phones and other mail apps use, where the webmail's own host answers neither.
   davPublicUrl: { envVar: 'DAV_PUBLIC_URL', type: 'url', defaultValue: '' },
   mailClientHost: { envVar: 'MAIL_CLIENT_HOST', type: 'string', defaultValue: '' },

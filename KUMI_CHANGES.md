@@ -167,6 +167,10 @@ What needed more than keeping both sides, to look at again on the next merge:
 - The footer's words are in all of the app's languages (`strings.ts`, our own translations, not checked by native speakers). "Powered by" stays English.
 - New setting `programPoliciesUrl` (`PROGRAM_POLICIES_URL`, only in `.env`, not on the Branding page); empty hides the link. Core files: `lib/admin/types.ts`, `app/api/config/route.ts`, `hooks/use-config.ts`, `lib/lite-config.ts`, `lib/config-validation.ts`.
 
+## "Create account" on the sign-in page
+- Under the address step: "New to Kumi Mail? Create account", in all eight languages of the sign-in page (our own translations). It opens the address in `SIGNUP_URL`.
+- New setting `signupUrl` (`SIGNUP_URL`, only in `.env`); empty hides the line. Core files: the same as for `programPoliciesUrl` above, and `login-password-form.tsx`.
+
 ## Get the app
 
 - Settings > Get the app (tab id `phone`, `components/kumi/phone-settings.tsx`): installing on this computer, a QR code to `/app`, and the steps for iPhone and Android. On a phone it shows that phone's steps and no code.
@@ -209,6 +213,13 @@ What needed more than keeping both sides, to look at again on the next merge:
 - A stored number without a code is never given one: the picker says "Code" until someone picks a country. A new number starts with the country of the computer's time zone. A number nobody changed is saved exactly as it was.
 - `lib/contacts/phone-search.ts` (new): "081 234 5678" finds "+66 81 234 5678" in the contact list and the global search.
 - Core files touched: `components/contacts/contact-form.tsx`, `contact-detail.tsx` (number spaced, country beside it), `components/settings/signature-details-section.tsx`, `lib/contacts/contact-list-order.ts`, `lib/global-search/providers/contacts.ts`. Words: `kumi_country_code` in `kumi/messages/`.
+
+## Two-step sign-in: password and app passwords
+
+- A session signed in with a code holds tokens with no right to the account settings (Bulwark's choice), so Settings could only turn two-step sign-in off. It now also changes the password and lists, creates and removes app passwords. Each time it takes the password and a code.
+- `app/api/account/stalwart/with-code/route.ts` (new) signs in once at the mail server with what was typed, makes the change and revokes that sign-in. `lib/stalwart/typed-code.ts` (new) is the part it shares with Bulwark's `turn-off-two-step` route, taken from there.
+- `lib/stalwart/app-password-grant.ts` (new, from `stores/account-security-store.ts`): an app password made this way reaches mail, contacts, calendars and files, not the account settings. Stalwart names only five refused permissions per answer, so making one takes about ten requests.
+- `components/kumi/app-passwords-with-code.tsx` (new), `components/settings/credential-parts.tsx` (taken from `account-security-settings.tsx`). Words: `kumi_two_step` in `kumi/messages/`.
 
 ## Password help
 

@@ -64,6 +64,7 @@ export interface ConfigData {
   helpUrl: string;
   /** Kumi: the Program Policies page; '' hides the link. */
   programPoliciesUrl: string;
+  signupUrl: string;
   /** Kumi: where calendar and contacts apps connect, if not at the webmail's host; '' uses the server's own address. */
   davPublicUrl: string;
   /** Kumi: IMAP and SMTP host for other mail apps; '' asks the server's autoconfig. */
@@ -250,6 +251,7 @@ function configState(data: ConfigData): AppConfig {
       accessibilityFeedbackUrl: data.accessibilityFeedbackUrl,
       helpUrl: data.helpUrl,
       programPoliciesUrl: data.programPoliciesUrl ?? '',
+      signupUrl: data.signupUrl ?? '',
       davPublicUrl: data.davPublicUrl ?? '',
       mailClientHost: data.mailClientHost ?? '',
       easyReadUrl: data.easyReadUrl,
@@ -325,6 +327,7 @@ export function useConfig(): AppConfig {
     accessibilityFeedbackUrl: configCache?.accessibilityFeedbackUrl || '',
     helpUrl: configCache?.helpUrl || '',
     programPoliciesUrl: configCache?.programPoliciesUrl || '',
+    signupUrl: configCache?.signupUrl || '',
     davPublicUrl: configCache?.davPublicUrl || '',
     mailClientHost: configCache?.mailClientHost || '',
     easyReadUrl: configCache?.easyReadUrl || '',

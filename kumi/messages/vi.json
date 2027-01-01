@@ -130,5 +130,12 @@
     "copy": "Sao chép",
     "copied": "Đã sao chép",
     "keep": "Hãy lưu vào trình quản lý mật khẩu hoặc ghi lại. Chúng tôi không thể hiển thị lại sau này."
+  },
+  "kumi_two_step": {
+    "each_time": "Mỗi thay đổi ở đây cần mật khẩu của bạn và, khi đăng nhập hai bước đang bật, một mã từ ứng dụng.",
+    "show": "Hiện mật khẩu ứng dụng của tôi",
+    "list_error": "Không thể hiện mật khẩu ứng dụng. Hãy thử lại.",
+    "wrong": "Mật khẩu hoặc mã không đúng. Mã thay đổi sau mỗi 30 giây: hãy nhập mã mà ứng dụng đang hiển thị.",
+    "too_many": "Bạn đã thử quá nhiều lần. Hãy đợi vài phút rồi thử lại."
   }
 }

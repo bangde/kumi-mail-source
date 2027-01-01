@@ -73,6 +73,7 @@ const configValidators = {
   accessibilityFeedbackUrl: isString,
   helpUrl: isString,
   programPoliciesUrl: isString,
+  signupUrl: isString,
   davPublicUrl: isString,
   mailClientHost: isString,
   easyReadUrl: isString,

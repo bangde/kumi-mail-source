@@ -27,6 +27,8 @@ const STRINGS = {
     need_help: "Need help?",
     private_window: "Not your computer? Use a private window to sign in.",
     change_account: "Use a different email address",
+    new_here: "New to Kumi Mail?",
+    create_account: "Create account",
     help: "Help",
     privacy: "Privacy",
     terms: "Terms",
@@ -42,6 +44,8 @@ const STRINGS = {
     need_help: "ต้องการความช่วยเหลือ?",
     private_window: "ไม่ใช่คอมพิวเตอร์ของคุณ? ใช้หน้าต่างส่วนตัวเพื่อลงชื่อเข้าใช้",
     change_account: "ใช้อีเมลอื่น",
+    new_here: "เพิ่งเริ่มใช้ Kumi Mail?",
+    create_account: "สร้างบัญชี",
     help: "ช่วยเหลือ",
     privacy: "ความเป็นส่วนตัว",
     terms: "ข้อกำหนด",
@@ -57,6 +61,8 @@ const STRINGS = {
     need_help: "需要帮助？",
     private_window: "不是您的电脑？请使用无痕窗口登录。",
     change_account: "使用其他电子邮件地址",
+    new_here: "首次使用 Kumi Mail？",
+    create_account: "创建账号",
     help: "帮助",
     privacy: "隐私",
     terms: "条款",
@@ -72,6 +78,8 @@ const STRINGS = {
     need_help: "需要協助？",
     private_window: "不是您的電腦？請使用無痕視窗登入。",
     change_account: "使用其他電子郵件地址",
+    new_here: "第一次使用 Kumi Mail？",
+    create_account: "建立帳號",
     help: "說明",
     privacy: "隱私權",
     terms: "條款",
@@ -87,6 +95,8 @@ const STRINGS = {
     need_help: "お困りですか？",
     private_window: "ご自分のパソコンではありませんか？プライベートウィンドウでサインインしてください。",
     change_account: "別のメールアドレスを使う",
+    new_here: "Kumi Mail は初めてですか？",
+    create_account: "アカウントを作成",
     help: "ヘルプ",
     privacy: "プライバシー",
     terms: "利用規約",
@@ -102,6 +112,8 @@ const STRINGS = {
     need_help: "도움이 필요하세요?",
     private_window: "내 컴퓨터가 아닌가요? 시크릿 창에서 로그인하세요.",
     change_account: "다른 이메일 주소 사용",
+    new_here: "Kumi Mail이 처음이신가요?",
+    create_account: "계정 만들기",
     help: "도움말",
     privacy: "개인정보 보호",
     terms: "이용약관",
@@ -117,6 +129,8 @@ const STRINGS = {
     need_help: "Cần trợ giúp?",
     private_window: "Không phải máy tính của bạn? Hãy đăng nhập bằng cửa sổ riêng tư.",
     change_account: "Dùng địa chỉ email khác",
+    new_here: "Mới dùng Kumi Mail?",
+    create_account: "Tạo tài khoản",
     help: "Trợ giúp",
     privacy: "Quyền riêng tư",
     terms: "Điều khoản",
@@ -132,6 +146,8 @@ const STRINGS = {
     need_help: "मदद चाहिए?",
     private_window: "यह आपका कंप्यूटर नहीं है? निजी विंडो में साइन इन करें।",
     change_account: "दूसरा ईमेल पता इस्तेमाल करें",
+    new_here: "Kumi Mail पर नए हैं?",
+    create_account: "खाता बनाएँ",
     help: "मदद",
     privacy: "गोपनीयता",
     terms: "शर्तें",
@@ -237,6 +253,14 @@ export function KumiLoginFooter() {
 export function KumiEmailStepNote() {
   const k = useKumiT();
   return <p className="kumi-login-note">{k("private_window")}</p>;
+}
+
+/** The way to a sign-up page of your own. Hidden without SIGNUP_URL. */
+export function KumiCreateAccount() {
+  const k = useKumiT();
+  const { signupUrl } = useConfig();
+  if (!signupUrl) return null;
+  return <p className="kumi-login-new"><span>{k("new_here")}</span><a href={signupUrl}>{k("create_account")}</a></p>;
 }
 
 /** The buttons row at the card's foot: a quiet link and the coral pill. */

@@ -1,14 +1,14 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
 import { useFormatter, useTranslations } from 'next-intl';
 import QRCode from 'qrcode';
 import * as OTPAuth from 'otpauth';
-import { Shield, Smartphone, Lock, Trash2, Plus, Copy, Check, Loader2, ChevronDown, Unlock, KeyRound, Password } from '@/components/icons';
+import { Shield, Smartphone, Lock, Trash2, Plus, Loader2, ChevronDown, Unlock, KeyRound, Password } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
+import { AppPasswordsWithCode, useTypedCodeError } from '@/components/kumi/app-passwords-with-code';
 import { MakePassword, PasswordStrengthBar } from '@/components/kumi/new-password-help';
 import { DateField } from '@/components/ui/date-field';
 import { SettingsSection, SettingItem, ToggleSwitch, AdvancedOnly } from './settings-section';
@@ -27,11 +27,14 @@ import { totpIssuer } from '@/lib/totp-issuer';
 import { useAskForAccount } from '@/components/ui/use-ask-for-account';
 import { TermInfo } from '@/components/ui/term';
 import { IconButton } from '@/components/ui/icon-button';
+import { CreatedSecret, CredentialRow } from './credential-parts';
 import { MailAppsSetup } from './mail-apps-setup';
 import { MaskedAddressesSection } from './masked-addresses-section';
 import { SectionLoading, SectionTitle, useLabelIds } from './security-section-parts';
 
-function PasswordChangeSection() {
+/** `withCode`: a session signed in with a code, which changes the password by signing in once with what is typed here. */
+function PasswordChangeSection({ withCode = false }: { withCode?: boolean }) {
+  const typedCodeError = useTypedCodeError();
   const t = useTranslations('settings.security');
   const labelFor = useLabelIds();
   const { changePassword, isSaving, otpEnabled } = useAccountSecurityStore();
@@ -59,7 +62,7 @@ function PasswordChangeSection() {
 
     const accountId = useAuthStore.getState().activeAccountId;
     try {
-      await changePassword(currentPassword, newPassword, otpEnabled ? otpCode : undefined);
+      await changePassword(currentPassword, newPassword, otpEnabled || withCode ? otpCode : undefined);
       setCurrentPassword('');
       setOtpCode('');
       setNewPassword('');
@@ -76,7 +79,7 @@ function PasswordChangeSection() {
       }
       toast.success(t('password.success'));
     } catch (err) {
-      const msg = err instanceof Error ? err.message : t('password.error_generic');
+      const msg = typedCodeError(err, t('password.error_generic'));
       setError(msg);
       toast.error(t('password.error_title'), msg);
     }
@@ -96,14 +99,15 @@ function PasswordChangeSection() {
             autoComplete="current-password"
           />
         </div>
-        {otpEnabled && (
+        {(otpEnabled || withCode) && (
           <div>
             <label htmlFor={labelFor("verification_code")} className="text-xs text-muted-foreground mb-1 block">{t('totp.verification_code')}</label>
             <Input
               id={labelFor("verification_code")}
               value={otpCode}
               onChange={(e) => setOtpCode(e.target.value)}
-              required
+              // Turned off since: the mail server asks for a code only while it wants one.
+              required={!withCode}
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
@@ -148,7 +152,7 @@ function PasswordChangeSection() {
         <Button
           type="submit"
           size="sm"
-          disabled={isSaving || !currentPassword || !newPassword || !confirmPassword || (otpEnabled && !otpCode.trim())}
+          disabled={isSaving || !currentPassword || !newPassword || !confirmPassword || (otpEnabled && !withCode && !otpCode.trim())}
         >
           {isSaving ? <Loader2 className="w-4 h-4 me-2 animate-spin" /> : null}
           {t('password.submit')}
@@ -373,44 +377,6 @@ function parseIpList(raw: string): string[] {
     .filter(Boolean);
 }
 
-function CredentialRow({ entry, onRemove, isSaving, deleteLabel }: { entry: AppPasswordInfo | ApiKeyInfo; onRemove: (id: string) => void; isSaving: boolean; deleteLabel: string }) {
-  const tPush = useTranslations('settings.notifications.push');
-  const format = useFormatter();
-  return (
-    <div className="flex items-start justify-between py-2 px-3 bg-muted/50 rounded-md gap-2">
-      <div className="flex flex-col min-w-0 flex-1">
-        <span className="text-sm text-foreground truncate">{entry.description || entry.id}</span>
-        {entry.createdAt && (
-          <span className="text-xs text-muted-foreground">
-            {format.dateTime(new Date(entry.createdAt), { dateStyle: 'medium' })}
-            {entry.expiresAt ? ` · ${tPush('device_expires', { date: format.dateTime(new Date(entry.expiresAt), { dateStyle: 'medium' }) })}` : ''}
-          </span>
-        )}
-        {entry.allowedIps.length > 0 && (
-          <div className="flex flex-wrap gap-1 mt-1">
-            {entry.allowedIps.map((ip) => (
-              <span
-                key={ip}
-                className="text-3xs font-mono bg-background border border-border rounded px-1.5 py-0.5 text-muted-foreground"
-              >
-                {ip}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-      <IconButton
-        label={deleteLabel}
-        onClick={() => onRemove(entry.id)}
-        disabled={isSaving}
-        className="text-destructive hover:text-destructive shrink-0"
-      >
-        <Trash2 />
-      </IconButton>
-    </div>
-  );
-}
-
 interface CredentialSectionProps {
   icon: typeof Smartphone;
   i18nNamespace: 'app_passwords' | 'api_keys';
@@ -434,7 +400,6 @@ function CredentialSection({ icon: Icon, i18nNamespace, entries, onCreate, onRem
   // Expiry and allowed addresses are rarely needed, so they wait behind "More options".
   const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [createdSecret, setCreatedSecret] = useState<string | null>(null);
-  const { copied, copy } = useCopyToClipboard();
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -479,10 +444,6 @@ function CredentialSection({ icon: Icon, i18nNamespace, entries, onCreate, onRem
     }
   };
 
-  const handleCopySecret = () => {
-    if (createdSecret) void copy(createdSecret);
-  };
-
   if (isLoadingAuth) {
     return <SectionLoading icon={Icon} title={tk('title')} />;
   }
@@ -501,20 +462,7 @@ function CredentialSection({ icon: Icon, i18nNamespace, entries, onCreate, onRem
       <p className="text-xs text-muted-foreground">{tk('description')}</p>
 
       {createdSecret && (
-        <div className="p-3 bg-muted rounded-md space-y-2">
-          <p className="text-xs text-muted-foreground">{tk('copy_now_warning')}</p>
-          <div className="flex items-center gap-2">
-            <code className="text-xs bg-background px-2 py-1 rounded border border-border flex-1 font-mono break-all">
-              {createdSecret}
-            </code>
-            <Button variant="outline" size="sm" onClick={handleCopySecret}>
-              {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-            </Button>
-          </div>
-          <Button variant="ghost" size="sm" onClick={() => setCreatedSecret(null)}>
-            {t('app_passwords.done')}
-          </Button>
-        </div>
+        <CreatedSecret secret={createdSecret} warning={tk('copy_now_warning')} onDone={() => setCreatedSecret(null)} />
       )}
 
       {showAdd && (
@@ -890,7 +838,7 @@ export function AccountSecuritySettings() {
   // here, and mail apps need an app password instead.
   const withoutPassword = !isPasswordSession(authMode, activeAccount);
   const { stalwartFeaturesEnabled, stalwartJmapPassthroughEnabled } = useConfig();
-  const canTurnTwoStepOff = authMode === 'oauth' && !withoutPassword && !IS_LITE
+  const canUseCode = authMode === 'oauth' && !withoutPassword && !IS_LITE
     && stalwartFeaturesEnabled !== false && stalwartJmapPassthroughEnabled !== false;
 
   // Wait for `client` before probing. On reload the persisted `isAuthenticated`
@@ -929,20 +877,35 @@ export function AccountSecuritySettings() {
   }
 
   if (isStalwart === false) {
+    // Kumi: a sign-in with a code. Its tokens have no right to these settings,
+    // so each change takes the password and a code.
+    if (canUseCode) {
+      return (
+        <div className="space-y-8">
+          <SettingsSection id="signin" title={t('title')} description={t('description')}>
+            <div className="space-y-6">
+              <PasswordChangeSection withCode />
+              <div className="border-t border-border" />
+              <TotpSection turnOffOnly />
+            </div>
+          </SettingsSection>
+          <SettingsSection id="devices" title={t('sections.devices')} description={t('sections.devices_description')}>
+            <div className="space-y-6">
+              <MailAppsSetup />
+              <div className="border-t border-border" />
+              <AppPasswordsWithCode />
+            </div>
+          </SettingsSection>
+        </div>
+      );
+    }
     // Kumi: Bulwark links its phone app here; we have none.
     // Use t.raw (not t) because the message is hand-injected HTML; passing it
     // through t() makes next-intl try to parse the <a> tag and throw
     // INVALID_TAG.
     return (
       <SettingsSection id="devices" title={t('title')} description={t('description')}>
-        {!IS_LITE ? (
-          <div className="space-y-6">
-            {canTurnTwoStepOff && <TotpSection turnOffOnly />}
-            <div className="text-sm text-muted-foreground" dangerouslySetInnerHTML={{ __html: sanitizeI18nHtml(t.raw('not_available')) }} />
-          </div>
-        ) : (
-          <div className="text-sm text-muted-foreground py-4" dangerouslySetInnerHTML={{ __html: sanitizeI18nHtml(t.raw('not_available')) }} />
-        )}
+        <div className="text-sm text-muted-foreground py-4" dangerouslySetInnerHTML={{ __html: sanitizeI18nHtml(t.raw('not_available')) }} />
       </SettingsSection>
     );
   }
