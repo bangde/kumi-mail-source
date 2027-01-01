@@ -99,9 +99,9 @@ export interface TypedSignIn {
 }
 
 /** Rejects with the mail server's own reason (`detail`), or else the answer's error code. */
-async function postTypedCode(route: string, { slot, ...signIn }: TypedSignIn, change: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+async function postTypedCode(url: string, { slot, ...signIn }: TypedSignIn, change: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   if (IS_LITE) throw buildError('Not available in the static build', 404);
-  const response = await apiFetch(`/api/account/stalwart/${route}`, {
+  const response = await apiFetch(url, {
     method: 'POST',
     headers: { 'X-JMAP-Cookie-Slot': String(slot), 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...change, ...signIn }),
@@ -113,7 +113,7 @@ async function postTypedCode(route: string, { slot, ...signIn }: TypedSignIn, ch
 
 /** Turn two-step sign-in off, for a session the mail server doesn't let change it. */
 export async function turnOffTwoStepWithCode(signIn: TypedSignIn): Promise<void> {
-  await postTypedCode('turn-off-two-step', signIn);
+  await postTypedCode('/api/account/stalwart/turn-off-two-step', signIn);
 }
 
 export type ChangeWithCode =
@@ -127,7 +127,7 @@ export async function changeWithCode(signIn: TypedSignIn, change: ChangeWithCode
   created?: { id: string; secret: string };
   appPasswords?: Array<Record<string, unknown>> | null;
 }> {
-  return postTypedCode('with-code', signIn, change);
+  return postTypedCode('/api/account/stalwart/with-code', signIn, change);
 }
 
 export function requireResult<T = Record<string, unknown>>(

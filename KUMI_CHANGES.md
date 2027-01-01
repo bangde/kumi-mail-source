@@ -95,6 +95,7 @@ The admin allows a mailbox on the AI providers page; the person in it then turns
 ## AI providers page (Admin > AI providers, full admins only)
 
 - `components/kumi/ai/`, `app/api/admin/kumi-ai/route.ts`. Keys, models, order (main, then backups), daily limit per provider, side-by-side compare, rules per company, location check, and "Check a mailbox".
+- The companies and clients stand in one table with search, filters, sorting and 25 to 100 rows a page (`company-table.tsx`, rules in `company-list.ts`). A row opens its fields below it and keeps its place while it is edited. Tried with 3,000 companies. The server used to drop every company after the 5,000th without a word; it no longer does.
 - Until something is saved it works as before: Claude alone, with the key from the environment. A key saved on the page is used instead of that one. `KUMI_ASSISTANT_AI=off` is stronger than the page.
 - Keys are encrypted with `SESSION_SECRET` in `kumi-ai.json` in the admin config folder, and are never sent back to the browser. If the secret changes, enter them again. Usage by day is in `kumi-ai-usage.json` in the admin state folder: numbers only.
 - A backup means that an email can go to a second provider: when the first is down, refuses the key or is at its limit. A declined email is not passed on.
@@ -217,7 +218,7 @@ What needed more than keeping both sides, to look at again on the next merge:
 ## Two-step sign-in: password and app passwords
 
 - A session signed in with a code holds tokens with no right to the account settings (Bulwark's choice), so Settings could only turn two-step sign-in off. It now also changes the password and lists, creates and removes app passwords. Each time it takes the password and a code.
-- `app/api/account/stalwart/with-code/route.ts` (new) signs in once at the mail server with what was typed, makes the change and revokes that sign-in. `lib/stalwart/typed-code.ts` (new) is the part it shares with Bulwark's `turn-off-two-step` route, taken from there.
+- `app/api/account/stalwart/with-code/route.ts` (new) signs in once at the mail server with what was typed, makes the change and revokes that sign-in. `typed-code.ts` beside it (new; not in `lib/`, because the Lite build leaves `app/api/` out) is the part it shares with Bulwark's `turn-off-two-step` route, taken from there.
 - `lib/stalwart/app-password-grant.ts` (new, from `stores/account-security-store.ts`): an app password made this way reaches mail, contacts, calendars and files, not the account settings. Stalwart names only five refused permissions per answer, so making one takes about ten requests.
 - `components/kumi/app-passwords-with-code.tsx` (new), `components/settings/credential-parts.tsx` (taken from `account-security-settings.tsx`). Words: `kumi_two_step` in `kumi/messages/`.
 

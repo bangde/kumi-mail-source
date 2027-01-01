@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { changeWithTypedCode } from '@/lib/stalwart/typed-code';
+import { changeWithTypedCode } from '@/app/api/account/stalwart/typed-code';
 import { jsonError } from '@/lib/api/responses';
 import { noStore } from '@/lib/api/no-store';
 

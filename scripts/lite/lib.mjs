@@ -164,6 +164,7 @@ export const LITE_API_STRING_ALLOWLIST = [
   "/api/auth/stalwart-context",
   "/api/account/stalwart/jmap",
   "/api/account/stalwart/turn-off-two-step",
+  "/api/account/stalwart/with-code",
   // Admin shield probe - skipped in Lite (components/layout/navigation-rail.tsx).
   "/api/admin/auth",
   // Kumi: Janet's status (hooks/use-janet-status.ts) - never asked in Lite (IS_LITE).

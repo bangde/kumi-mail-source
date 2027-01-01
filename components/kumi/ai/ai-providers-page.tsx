@@ -194,7 +194,7 @@ export function AiProvidersPage() {
         <SettingsSection
           id="companies"
           title={nav.section('ai-providers', 'companies')}
-          description="Which providers each company may use. The first company that names a mailbox counts. A provider whose rules leave out one of the company's countries is skipped, even when it is ticked."
+          description="Which providers each company may use. If two name the same mailbox, the ones added here count before clients, and the one added first before the others. A provider whose rules leave out one of the company's countries is skipped, even when it is ticked."
         >
           <Companies settings={settings} onChange={change} onYes={onYes} readOnly={view.readOnly} />
         </SettingsSection>

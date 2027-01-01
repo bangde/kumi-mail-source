@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Plus, Trash2 } from '@/components/icons';
+import { Trash2 } from '@/components/icons';
 import { Badge } from '@/components/admin/badge';
 import { ConfigNote, inputClass, noteClass } from '@/components/admin/config-items';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { DateField } from '@/components/ui/date-field';
 import { cn } from '@/lib/cn';
 import { PROVIDERS, type ProviderId } from '@/lib/kumi/assistant/catalog';
 import type { Agreed, AiSettings, CompanyRule } from '@/lib/kumi/assistant/settings';
+import { CompanyTable } from './company-table';
 import { COUNTRIES, countryName } from './countries';
 import { CompanyCountries } from './country-picker';
 import { ListInput } from './list-input';
@@ -124,12 +125,12 @@ export function Companies({ settings, onChange, onYes, readOnly }: { settings: A
   const change = (i: number, rule: Partial<CompanyRule>) => onChange({ companies: companies.map((c, at) => (at === i ? { ...c, ...rule } : c)) });
   return (
     <div className="space-y-4">
-      {companies.map((company, i) => (company.client ? <Client key={company.client} company={company} settings={settings} onChange={(rule) => change(i, rule)} onYes={onYes} readOnly={readOnly} /> : (
-        // By position: names can repeat while they are typed.
-        <div key={i} data-testid="ai-company" className="space-y-3 rounded-lg border border-border p-4">
+      <CompanyTable settings={settings} readOnly={readOnly} onAdd={() => onChange({ companies: [...companies, { name: '', mailboxes: [], countries: [], allowed: [] }] })}>
+        {(company, i, beforeRemove) => (company.client ? <Client company={company} settings={settings} onChange={(rule) => change(i, rule)} onYes={onYes} readOnly={readOnly} /> : (
+        <div data-testid="ai-company" className="space-y-3 rounded-lg border border-border p-4">
           <div className="flex items-center gap-2">
             <input value={company.name} onChange={(e) => change(i, { name: e.target.value })} aria-label="Company name" placeholder="Company name" maxLength={100} className={cn(inputClass, 'min-w-0 flex-1 font-medium')} />
-            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${company.name || 'this company'}`} onClick={() => onChange({ companies: companies.filter((_, at) => at !== i) })}><Trash2 /></Button>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${company.name || 'this company'}`} onClick={() => { beforeRemove(); onChange({ companies: companies.filter((_, at) => at !== i) }); }}><Trash2 /></Button>
           </div>
           <label className="block space-y-1 text-sm">
             <span className="text-foreground">Mailboxes</span>
@@ -147,10 +148,8 @@ export function Companies({ settings, onChange, onYes, readOnly }: { settings: A
             </label>
           </div>
         </div>
-      )))}
-      <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => onChange({ companies: [...companies, { name: '', mailboxes: [], countries: [], allowed: [] }] })}>
-        <Plus className="h-4 w-4" />Add a company
-      </Button>
+        ))}
+      </CompanyTable>
       <div className="space-y-3 rounded-lg border border-border p-4">
         <p className="font-medium text-foreground">Everyone else</p>
         <RuleFields name="Everyone else" rule={everyoneElse} settings={settings} onChange={(rule) => onChange({ everyoneElse: { ...everyoneElse, ...rule } })} />

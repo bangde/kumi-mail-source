@@ -2,7 +2,7 @@
  * How hard a password is to guess, in plain steps, and a good one on request.
  * The mail server still has the last word.
  */
-const USUAL = /pass(?:word|wort)?|welcome|admin|letmein|login|secret|qwerty|qwertz|azerty|asdf(?:gh)?|zxcv(?:bn)?|iloveyou|sunshine|princess|dragon|monkey|football|summer|winter|google|email|office|company|business|kumi|mail/gi;
+const USUAL = /pass(?:word|wort)?|welcome|admin|letmein|login|secret|qwerty|qwertz|azerty|asdf(?:gh)?|zxcv(?:bn)?|iloveyou|sunshine|princess|dragon|monkey|football|summer|winter|google|email|office|company|business|kumi(?:mail)?|mail/gi;
 const ROWS = ['abcdefghijklmnopqrstuvwxyz', '01234567890', '09876543210'];
 /** Nothing longer is judged in full: the rest can only make it stronger. */
 const JUDGED = 200;
@@ -26,7 +26,7 @@ function bits(password: string, own: readonly string[]): number {
   }
   take(USUAL, 4);
   take(/(.)\1{2,}/gu, 4);
-  take(/(.{2,})\1+/gu, 8);
+  take(/(.{2,})\1+/gu, 6);
   for (const row of ROWS) {
     for (let length = row.length; length > 2; length--) {
       for (let start = 0; start + length <= row.length; start++) {
@@ -35,14 +35,15 @@ function bits(password: string, own: readonly string[]): number {
       }
     }
   }
-  take(/(?:19|20)\d\d/g, 6);
-  // Letters in a row are most likely a word or a name; between numbers they are not.
+  take(/(?:19|20)\d\d/g, 9);
+  // Letters in a row are most likely a word or a name; between numbers they are not. A word, a year and two signs are enough.
   for (const run of text.match(/\p{L}+|\p{N}+|[^\p{L}\p{N}\n]/gu) ?? []) {
     if (/\p{L}/u.test(run)) {
       const mixed = /\p{L}\p{Lu}/u.test(run) && /\p{Ll}/u.test(run);
-      sum += run.length < 4 ? run.length * 4.5 : 4 + run.length * 1.6 + (mixed ? 4 : 0);
+      const word = 4 + run.length * 1.1;
+      sum += run.length < 4 ? run.length * 3.3 : (run.length > 12 ? word : Math.min(word, 12)) + (mixed ? 4 : 0);
     } else {
-      sum += /\p{N}/u.test(run) ? run.length * 3.3 : 2;
+      sum += /\p{N}/u.test(run) ? run.length * 1.7 : 3.3;
     }
   }
   return sum;
@@ -52,8 +53,8 @@ function bits(password: string, own: readonly string[]): number {
 export function passwordStrength(password: string, own: readonly string[] = []): PasswordStrength | null {
   if (!password) return null;
   const worth = bits(password.slice(0, JUDGED), own);
-  if (password.length < MIN_PASSWORD_LENGTH || worth < 34) return 'weak';
-  return worth < 50 ? 'medium' : 'strong';
+  if (password.length < MIN_PASSWORD_LENGTH || worth < 26) return 'weak';
+  return worth < 46 ? 'medium' : 'strong';
 }
 
 /** Four groups of four, without signs that look alike, so that it can be read out or written down. */

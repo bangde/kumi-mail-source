@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import type { JmapInvocation } from '@/lib/stalwart/jmap-api';
 import { CredentialRefusedError, createCredentialWithin, type CredentialSetResult } from '@/lib/stalwart/app-password-grant';
-import { changeWithTypedCode, type TypedCodeChange, type TypedCodeContext } from '@/lib/stalwart/typed-code';
+import { changeWithTypedCode, type TypedCodeChange, type TypedCodeContext } from '@/app/api/account/stalwart/typed-code';
 import { noStore } from '@/lib/api/no-store';
 
 /**

@@ -133,7 +133,8 @@ describe('AI providers page', () => {
     const client = { client: 'm12', name: 'Acme', mailboxes: ['*@acme.test'], countries: ['HK'], allowed: ['gemini-cloud' as const], on: true };
     view.settings.companies = [client];
     render(<AiProvidersPage />);
-    const entry = within(await screen.findByTestId('ai-client'));
+    fireEvent.click(await screen.findByRole('button', { name: /^Acme/ }));
+    const entry = within(screen.getByTestId('ai-client'));
     expect(entry.getByText(/clients from Hong Kong don't get Janet/)).toBeInTheDocument();
     fireEvent.click(entry.getByRole('checkbox', { name: 'DeepSeek' }));
     fireEvent.change(entry.getByLabelText('Acme: who said yes'), { target: { value: 'Ann' } });
@@ -153,7 +154,8 @@ describe('AI providers page', () => {
   it('marks a provider whose rules leave out a company\'s country', async () => {
     view.settings.companies = [{ name: 'HK office', mailboxes: ['*@hk.test'], countries: ['HK'], allowed: ['claude'] }];
     render(<AiProvidersPage />);
-    const company = within(await screen.findByTestId('ai-company'));
+    fireEvent.click(await screen.findByRole('button', { name: /^HK office/ }));
+    const company = within(screen.getByTestId('ai-company'));
     expect(company.getAllByText('Not for Hong Kong').length).toBeGreaterThan(2);
     fireEvent.click(company.getByRole('button', { name: 'Add a country for HK office' }));
     const panel = within(company.getByRole('group', { name: 'HK office: countries' }));

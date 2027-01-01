@@ -190,7 +190,7 @@ export function parseSettings(raw: unknown): AiSettings {
       countries: p.countries === undefined ? base.countries : countryCodes(p.countries, name, true),
     };
   }
-  const companies = (Array.isArray(raw.companies) ? raw.companies : []).slice(0, 5000).map((value, i): CompanyRule => {
+  const companies = (Array.isArray(raw.companies) ? raw.companies : []).map((value, i): CompanyRule => {
     const c = isObject(value) ? value : {};
     const name = (typeof c.name === 'string' ? c.name.trim() : '').slice(0, 100) || `Company ${i + 1}`;
     const mailboxes = unique(strings(c.mailboxes).map((m) => m.toLowerCase()));
